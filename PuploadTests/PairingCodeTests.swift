@@ -46,6 +46,15 @@ struct PairingCodeTests {
         #expect(code.value == "7KQ2M9XDPL4R")
     }
 
+    @Test("Each character is uppercased before filtering, as the server does it", arguments: [
+        ("7KQ2-M9XD-PL\u{DF}", "7KQ2M9XDPLSS"),
+        ("7KQ2-M9XD-PL4e\u{301}", "7KQ2M9XDPL4E"),
+    ])
+    func uppercasedFirst(text: String, value: String) throws {
+        let code = try #require(PairingCode(text))
+        #expect(code.value == value)
+    }
+
     @Test("A full-width digit does not stand in for an ASCII one")
     func fullWidthDigitRefused() {
         #expect(PairingCode("\u{FF17}KQ2-M9XD-PL4") == nil)
