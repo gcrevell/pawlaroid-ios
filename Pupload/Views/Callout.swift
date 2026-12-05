@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// An error, a warning or a tip. Pass `announces: true` for one that appears after something
-/// happens, so VoiceOver reads it and moves focus to it, and false for one that's there when the
-/// page opens, like Welcome's tip.
+/// An error, a warning or a tip. An error or warning is read out by VoiceOver, which moves to it,
+/// when it appears or its text changes. Pass `announces: false` for one that's already there when
+/// the page opens. A tip is never read out.
 struct Callout: View {
     enum Variant {
         case error, warning, tip
@@ -38,9 +38,9 @@ struct Callout: View {
     let systemImage: String
     let announces: Bool
 
-    @ScaledMetric private var iconSize = 20.0
-    @ScaledMetric private var tileSize = 30.0
-    @ScaledMetric private var tileIconSize = 18.0
+    @ScaledMetric(relativeTo: .subheadline) private var iconSize = 20.0
+    @ScaledMetric(relativeTo: .subheadline) private var tileSize = 30.0
+    @ScaledMetric(relativeTo: .subheadline) private var tileIconSize = 18.0
     @AccessibilityFocusState private var isFocused: Bool
 
     init(_ variant: Variant, title: String? = nil, message: String, systemImage: String? = nil, announces: Bool = true) {
@@ -56,17 +56,17 @@ struct Callout: View {
             if variant == .tip { tip } else { box }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(variant.name): \(spokenText)")
+        .accessibilityLabel(label)
         .accessibilityFocused($isFocused)
-        .task {
-            guard announces else { return }
+        .task(id: label) {
+            guard announces, variant != .tip else { return }
             isFocused = true
-            AccessibilityNotification.Announcement(spokenText).post()
+            AccessibilityNotification.Announcement(label).post()
         }
     }
 
-    private var spokenText: String {
-        title.map { "\($0). \(message)" } ?? message
+    private var label: String {
+        "\(variant.name): " + (title.map { "\($0). \(message)" } ?? message)
     }
 
     private var box: some View {
@@ -84,7 +84,7 @@ struct Callout: View {
                 .frame(width: tileSize, height: tileSize)
                 .background(variant.tone.opacity(0.18), in: .rect(cornerRadius: 8))
                 .padding(.top, 1)
-            text.foregroundStyle(.secondary)
+            text.foregroundStyle(Color.textSecondary)
         }
     }
 
@@ -111,7 +111,7 @@ struct Callout: View {
         Callout(.error, title: "Use https for pi.lan", message: "Plain http only works for a local address, like 192.168.1.20 or pi.local. Use your Pi's IP address instead, or set up https.", systemImage: "lock.open")
         Callout(.error, message: "Too many failed sign-ins. Try again in 15 minutes.", systemImage: "clock")
         Callout(.warning, title: "Pupload needs its first account", message: "This server has no accounts yet. Create one with the setup code from the server's log, then sign in here.", systemImage: "person")
-        Callout(.tip, message: "Have Pupload's Devices page open? Point the Camera app at its QR code and Pupload fills all of this in.", announces: false)
+        Callout(.tip, message: "Have Pupload's Devices page open? Point the Camera app at its QR code and Pupload fills all of this in.")
     }
     .padding()
 }

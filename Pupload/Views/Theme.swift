@@ -10,4 +10,5 @@ extension Color {
 
     static let stateError = Color(light: 0xC62839, dark: 0xFF525A)
     static let stateWarning = Color(light: 0x8F4F00, dark: 0xFCB100)
+    static let textSecondary = Color(light: 0x4A4759, dark: 0xBAB8CC)
 }
