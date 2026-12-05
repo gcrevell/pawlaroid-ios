@@ -44,6 +44,18 @@ struct LocalHostTests {
         #expect(!LocalHost.isLocal("100.64.0.1"))
     }
 
+    @Test("A host that ends in a number is local only as a plain dotted quad", arguments: [
+        "010.0.0.1", "192.168.01.20", "10.0.0.256", "10.1", "167772161", "134744072", "0xa.1", "0x0a.0.0.1", "10.0.0.0x1",
+    ])
+    func numberNotADottedQuad(host: String) {
+        #expect(!LocalHost.isLocal(host))
+    }
+
+    @Test("A name with a number in it is still a name", arguments: ["pi4.local", "pi4", "cafe", "10.0.0.1.local"])
+    func nameWithANumber(host: String) {
+        #expect(LocalHost.isLocal(host))
+    }
+
     @Test("A public IPv4 address is not local", arguments: ["8.8.8.8", "203.0.113.5"])
     func publicIPv4(host: String) {
         #expect(!LocalHost.isLocal(host))

@@ -3,20 +3,35 @@ enum LocalHost: Sendable {
         var bytes = Array(host.lowercased().utf8)
         if bytes.last == dot { bytes.removeLast() }
         if bytes.contains(colon) { return isLocalIPv6(bytes) }
-        if let octets = ipv4Octets(bytes) { return isLocalIPv4(first: octets[0], second: octets[1]) }
+        // A host whose last label is a number is an IPv4 address to a resolver, which may read it in
+        // octal, hex or as one number (134744072 is 8.8.8.8), so only a plain dotted quad can be local.
+        if endsInNumber(bytes) {
+            guard let octets = ipv4Octets(bytes) else { return false }
+            return isLocalIPv4(first: octets[0], second: octets[1])
+        }
         return bytes.ends(with: Array(".local".utf8)) || !bytes.contains(dot)
     }
 
     private static let dot = UInt8(ascii: ".")
     private static let colon = UInt8(ascii: ":")
+    private static let zero = UInt8(ascii: "0")
+    private static let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
+
+    private static func endsInNumber(_ bytes: [UInt8]) -> Bool {
+        guard let last = bytes.split(separator: dot, omittingEmptySubsequences: false).last, !last.isEmpty else { return false }
+        if last.allSatisfy(digits.contains) { return true }
+        return last.starts(with: Array("0x".utf8)) && last.dropFirst(2).allSatisfy(isHexDigit)
+    }
 
     private static func ipv4Octets(_ bytes: [UInt8]) -> [Int]? {
         let parts = bytes.split(separator: dot, omittingEmptySubsequences: false)
         guard parts.count == 4 else { return nil }
         var octets: [Int] = []
         for part in parts {
-            guard (1...3).contains(part.count), part.allSatisfy({ (48...57).contains($0) }) else { return nil }
-            octets.append(part.reduce(0) { $0 * 10 + Int($1 - 48) })
+            guard (1...3).contains(part.count), part.allSatisfy(digits.contains), part.count == 1 || part.first != zero else { return nil }
+            let octet = part.reduce(0) { $0 * 10 + Int($1 - zero) }
+            guard octet <= 255 else { return nil }
+            octets.append(octet)
         }
         return octets
     }
@@ -33,10 +48,14 @@ enum LocalHost: Sendable {
         if let bracket = bytes.firstIndex(of: UInt8(ascii: "[")) { bytes.remove(at: bracket) }
         // Read like the server's parseInt: the first group's leading hex digits, keeping the low 16 bits.
         let group = bytes.prefix { $0 != colon }
-        let digits = group.prefix { Character(UnicodeScalar($0)).isHexDigit }
-        guard !digits.isEmpty else { return false }
-        let value = digits.suffix(4).reduce(0) { $0 * 16 + (Character(UnicodeScalar($1)).hexDigitValue ?? 0) }
+        let hex = group.prefix(while: isHexDigit)
+        guard !hex.isEmpty else { return false }
+        let value = hex.suffix(4).reduce(0) { $0 * 16 + (Character(UnicodeScalar($1)).hexDigitValue ?? 0) }
         return value & 0xfe00 == 0xfc00 || value & 0xffc0 == 0xfe80
+    }
+
+    private static func isHexDigit(_ byte: UInt8) -> Bool {
+        Character(UnicodeScalar(byte)).isHexDigit
     }
 }
 
