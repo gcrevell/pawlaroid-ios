@@ -34,10 +34,24 @@ struct ServerAddressTests {
         #expect(try origin(typed) == expected)
     }
 
-    @Test("A port is kept, and none is added")
-    func portKept() throws {
-        #expect(try origin("pi.local:9000") == "http://pi.local:9000")
-        #expect(try origin("pi.local") == "http://pi.local")
+    @Test("A port from 1 to 65535 is kept, and none is added", arguments: [
+        ("pi.local:1", "http://pi.local:1"),
+        ("pi.local:65535", "http://pi.local:65535"),
+        ("pi.local:9000", "http://pi.local:9000"),
+        ("pi.local", "http://pi.local"),
+    ])
+    func portKept(typed: String, expected: String) throws {
+        #expect(try origin(typed) == expected)
+    }
+
+    @Test("The scheme's default port is dropped, and any other port kept", arguments: [
+        ("https://pupload.example.com:443", "https://pupload.example.com"),
+        ("http://pi.local:80", "http://pi.local"),
+        ("https://pupload.example.com:80", "https://pupload.example.com:80"),
+        ("http://pi.local:443", "http://pi.local:443"),
+    ])
+    func defaultPortDropped(typed: String, expected: String) throws {
+        #expect(try origin(typed) == expected)
     }
 
     @Test("Spaces around the address are dropped")
@@ -45,9 +59,13 @@ struct ServerAddressTests {
         #expect(try origin("  pi.local:7875 \n") == "http://pi.local:7875")
     }
 
-    @Test("A trailing slash is dropped", arguments: ["pi.local:7875/", "http://pi.local:7875/", "pupload.example.com/"])
-    func trailingSlashDropped(typed: String) throws {
-        #expect(!(try origin(typed)).hasSuffix("/"))
+    @Test("A trailing slash is dropped", arguments: [
+        ("pi.local:7875/", "http://pi.local:7875"),
+        ("http://pi.local:7875/", "http://pi.local:7875"),
+        ("pupload.example.com/", "https://pupload.example.com"),
+    ])
+    func trailingSlashDropped(typed: String, expected: String) throws {
+        #expect(try origin(typed) == expected)
     }
 
     @Test("The host and scheme are lowercased, and the port kept")
@@ -70,16 +88,25 @@ struct ServerAddressTests {
 
     @Test("An IPv6 address keeps its brackets and port")
     func ipv6() throws {
-        #expect(try origin("[fd00::1]:7875") == "http://[fd00::1]:7875")
+        #expect(try origin("[fd12::1]:7875") == "http://[fd12::1]:7875")
         #expect(try origin("https://[FD00::1]") == "https://[fd00::1]")
         #expect(try origin("[2001:db8::1]:7875") == "https://[2001:db8::1]:7875")
     }
 
-    @Test("Plain http to a host that isn't local is refused", arguments: [
-        "http://pi.lan", "http://pupload.example.com:7875", "http://[2001:db8::1]",
+    @Test("Plain http to a host that isn't local is refused, naming the host", arguments: [
+        ("http://pi.lan", "pi.lan"),
+        ("http://pupload.example.com:7875", "pupload.example.com"),
+        ("http://[2001:db8::1]", "[2001:db8::1]"),
+        ("http://010.0.0.1", "010.0.0.1"),
     ])
-    func plainHTTPRefused(typed: String) {
-        #expect(refusal(typed) == .plainHTTPNotLocal)
+    func plainHTTPRefused(typed: String, host: String) {
+        #expect(refusal(typed) == .plainHTTPNotLocal(host: host))
+    }
+
+    @Test("A local host is marked local, and others are not")
+    func isLocal() throws {
+        #expect(try ServerAddress("pi.local:7875").isLocal)
+        #expect(try !ServerAddress("pupload.example.com").isLocal)
     }
 
     @Test("A path is refused", arguments: ["pi.local:7875/api", "http://pi.local/a/", "pupload.example.com//"])
@@ -114,8 +141,9 @@ struct ServerAddressTests {
         #expect(refusal(typed) == .empty)
     }
 
-    @Test("An address with no readable host or port is refused", arguments: [
-        "http://", "https:///x", "pi.local:abc", "pi.local:0", "pi.local:65536", "pi .local", "fd00::1:7875",
+    @Test("An address with a bad host or port is refused", arguments: [
+        "http://", "https:///x", "pi.local:abc", "pi.local:0", "pi.local:65536", "pi.local:99999999999999999999", "pi .local", "fd00::1:7875",
+        "evil.com%2F.local", "pi.local%40evil.com", "pi.local%23x", "[fe80::1%25en0]:7875", "héllo.local", "pi_1.local",
     ])
     func invalidRefused(typed: String) {
         #expect(refusal(typed) == .invalid)

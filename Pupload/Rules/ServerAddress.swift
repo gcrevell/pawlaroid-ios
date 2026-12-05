@@ -5,7 +5,7 @@ struct ServerAddress: Equatable, Sendable {
         case empty
         case invalid
         case unsupportedScheme
-        case plainHTTPNotLocal
+        case plainHTTPNotLocal(host: String)
         case userInfo
         case path
         case query
@@ -13,6 +13,7 @@ struct ServerAddress: Equatable, Sendable {
     }
 
     let origin: String
+    let isLocal: Bool
 
     init(_ typed: String) throws(Refusal) {
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -21,20 +22,23 @@ struct ServerAddress: Equatable, Sendable {
         let (typedScheme, rest) = Self.splitScheme(trimmed)
         if let typedScheme, typedScheme != "http", typedScheme != "https" { throw .unsupportedScheme }
 
-        guard let parts = URLComponents(string: "//" + rest), let host = parts.host?.lowercased(), !host.isEmpty else {
-            throw .invalid
-        }
-        guard parts.port.map({ (1...65535).contains($0) }) ?? true else { throw .invalid }
+        guard let parts = URLComponents(string: "//" + rest), let encodedHost = parts.percentEncodedHost,
+              Self.isPlainHost(encodedHost) else { throw .invalid }
         guard parts.user == nil, parts.password == nil else { throw .userInfo }
         guard parts.query == nil else { throw .query }
         guard parts.fragment == nil else { throw .fragment }
         guard parts.path.isEmpty || parts.path == "/" else { throw .path }
 
-        let isLocal = LocalHost.isLocal(host)
+        let host = encodedHost.lowercased()
+        isLocal = LocalHost.isLocal(host)
         let scheme = typedScheme ?? (isLocal ? "http" : "https")
-        if scheme == "http", !isLocal { throw .plainHTTPNotLocal }
+        if scheme == "http", !isLocal { throw .plainHTTPNotLocal(host: host) }
 
-        origin = "\(scheme)://\(host)" + (parts.port.map { ":\($0)" } ?? "")
+        var origin = "\(scheme)://\(host)"
+        if let port = try Self.port(in: rest, after: encodedHost), port != (scheme == "http" ? 80 : 443) {
+            origin += ":\(port)"
+        }
+        self.origin = origin
     }
 
     private static func splitScheme(_ typed: String) -> (scheme: String?, rest: String) {
@@ -44,5 +48,25 @@ struct ServerAddress: Equatable, Sendable {
             return (nil, typed)
         }
         return (scheme.lowercased(), String(typed[separator.upperBound...]))
+    }
+
+    private static func isPlainHost(_ host: String) -> Bool {
+        if host.hasPrefix("[") {
+            let literal = host.dropFirst().dropLast()
+            return host.hasSuffix("]") && !literal.isEmpty && literal.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
+        }
+        return !host.isEmpty && host.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }
+    }
+
+    private static func port(in rest: String, after host: String) throws(Refusal) -> Int? {
+        let afterHost = rest.prefix { !"/?#".contains($0) }.dropFirst(host.count)
+        if afterHost.isEmpty { return nil }
+        guard afterHost.first == ":" else { throw .invalid }
+        let digits = afterHost.dropFirst()
+        if digits.isEmpty { return nil }
+        guard digits.allSatisfy({ $0.isASCII && $0.isNumber }), let port = Int(digits), (1...65535).contains(port) else {
+            throw .invalid
+        }
+        return port
     }
 }
