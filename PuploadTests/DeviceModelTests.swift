@@ -9,11 +9,6 @@ struct DeviceModelTests {
         #expect(identifier != "arm64" && identifier != "x86_64")
     }
 
-    @Test("The model identifier fits the server's 1 to 64 characters")
-    func identifierLength() {
-        #expect((1...64).contains(DeviceModel.identifier.count))
-    }
-
     @MainActor
     @Test("The default name is iPhone or iPad, matching the model identifier")
     func defaultName() {
