@@ -31,6 +31,7 @@ enum LocalHost: Sendable {
     private static func isLocalIPv6(_ bytes: [UInt8]) -> Bool {
         var bytes = bytes
         if let bracket = bytes.firstIndex(of: UInt8(ascii: "[")) { bytes.remove(at: bracket) }
+        // Read like the server's parseInt: the first group's leading hex digits, keeping the low 16 bits.
         let group = bytes.prefix { $0 != colon }
         let digits = group.prefix { Character(UnicodeScalar($0)).isHexDigit }
         guard !digits.isEmpty else { return false }

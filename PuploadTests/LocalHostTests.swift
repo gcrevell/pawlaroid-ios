@@ -24,7 +24,7 @@ struct LocalHostTests {
 
     @Test("An IPv6 address in fc00::/7 or fe80::/10 is local, with or without brackets", arguments: [
         "fc00::", "fc00::1", "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-        "fe80::", "fe80::1", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+        "fe80::", "fe80::1", "fe80::1%en0", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
     ])
     func ipv6InsideARange(host: String) {
         #expect(LocalHost.isLocal(host))
@@ -62,7 +62,7 @@ struct LocalHostTests {
     }
 
     @Test("A name with dots that doesn't end in .local is not local", arguments: [
-        "pi.lan", "pupload.example.com",
+        "pi.lan", "pupload.example.com", "pi.local.example.com", "a.pilocal",
     ])
     func otherDomainName(host: String) {
         #expect(!LocalHost.isLocal(host))
