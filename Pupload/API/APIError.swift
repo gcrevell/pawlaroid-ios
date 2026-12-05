@@ -13,7 +13,7 @@ enum APIError: Error, Equatable, Sendable {
         case .notPupload:
             "This address doesn't answer like a Pupload server. Check the address and try again."
         case .unreachable:
-            "Couldn't reach the server. Check the address, and that this device is on the same network, then try again."
+            "Couldn't reach the server. Check the address and your connection, then try again."
         case .unauthorized(let text):
             text ?? "The server didn't accept this sign-in. Sign in again."
         case .rateLimited(let text):

@@ -32,6 +32,21 @@ struct APIClientTests {
         #expect(try await stub.client().info() == ServerInfo(version: "2026.11.3", setupNeeded: true))
         #expect(stub.requests.first?.httpMethod == "GET")
         #expect(stub.requests.first?.url?.path() == "/api/v1/info")
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "Accept") == "application/json")
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
+    @Test("A server that sends no setupNeeded counts as set up")
+    func setupNeededDefaultsToFalse() async throws {
+        let stub = StubServer(status: 200, body: #"{"version":"2026.11.3"}"#)
+        #expect(try await stub.client().info() == ServerInfo(version: "2026.11.3", setupNeeded: false))
+    }
+
+    @Test("A 204 with no body succeeds as an EmptyResponse")
+    func a204Succeeds() async throws {
+        let stub = StubServer(status: 204, body: "")
+        let _: EmptyResponse = try await stub.client(token: "abc123").send("api/v1/sessions/current", method: "DELETE")
+        #expect(stub.requests.first?.httpMethod == "DELETE")
     }
 
     @Test("A 4xx or 5xx becomes its error, with the server's error text as the message", arguments: [
@@ -39,8 +54,14 @@ struct APIClientTests {
         (401, #"{"error":"That username or password is wrong."}"#, .unauthorized("That username or password is wrong.")),
         (429, #"{"error":"Too many failed sign-ins. Try again in 15 minutes."}"#, .rateLimited("Too many failed sign-ins. Try again in 15 minutes.")),
         (500, #"{"error":"Something broke."}"#, .server("Something broke.")),
+        (403, #"{"error":"Pupload only accepts this from its own pages."}"#, .rejected("Pupload only accepts this from its own pages.")),
+        (409, #"{"error":"Pupload already has an account. Sign in instead."}"#, .rejected("Pupload already has an account. Sign in instead.")),
+        (400, #"{"error":"  Check the name.\n"}"#, .rejected("Check the name.")),
+        (400, #"{"error":"  "}"#, .rejected(nil)),
         (404, "not found", .rejected(nil)),
+        (500, #"{"error":""}"#, .server(nil)),
         (503, "", .server(nil)),
+        (304, "", .server(nil)),
     ])
     func statusBecomesAnError(status: Int, body: String, expected: APIError) async {
         let stub = StubServer(status: status, body: body)

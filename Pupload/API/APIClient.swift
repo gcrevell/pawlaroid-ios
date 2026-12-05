@@ -2,7 +2,7 @@ import Foundation
 
 struct APIClient: Sendable {
     static let session: URLSession = {
-        let configuration = URLSessionConfiguration.default
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = true
         configuration.timeoutIntervalForResource = 30
         return URLSession(configuration: configuration)
@@ -38,12 +38,17 @@ struct APIClient: Sendable {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         if let body {
-            request.httpBody = try JSONEncoder().encode(body)
+            do {
+                request.httpBody = try JSONEncoder().encode(body)
+            } catch {
+                preconditionFailure("\(type(of: body)) can't be encoded as JSON: \(error)")
+            }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, status) = try await load(request)
         switch status {
         case 200..<300:
+            if status == 204, let empty = EmptyResponse() as? Response { return empty }
             do {
                 return try JSONDecoder().decode(Response.self, from: data)
             } catch {
@@ -52,14 +57,12 @@ struct APIClient: Sendable {
         case 401: throw APIError.unauthorized(serverMessage(in: data))
         case 429: throw APIError.rateLimited(serverMessage(in: data))
         case 400..<500: throw APIError.rejected(serverMessage(in: data))
-        case 500..<600: throw APIError.server(serverMessage(in: data))
-        default: throw APIError.notPupload
+        default: throw APIError.server(serverMessage(in: data))
         }
     }
 
     private static let answersThatAreNotHTTP: Set<URLError.Code> = [
-        .badServerResponse, .cannotParseResponse, .zeroByteResource, .httpTooManyRedirects,
-        .redirectToNonExistentLocation, .cannotDecodeRawData, .cannotDecodeContentData,
+        .badServerResponse, .cannotParseResponse, .httpTooManyRedirects, .redirectToNonExistentLocation,
     ]
 
     private func load(_ request: URLRequest) async throws -> (Data, Int) {
