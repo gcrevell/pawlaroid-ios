@@ -21,9 +21,22 @@
 		7B3C9E000000000000000010 /* PuploadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PuploadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		7B3C9E00000000000000001B /* Exceptions for "Pupload" folder in "Pupload" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 7B3C9E000000000000000006 /* Pupload */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		7B3C9E000000000000000002 /* Pupload */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				7B3C9E00000000000000001B /* Exceptions for "Pupload" folder in "Pupload" target */,
+			);
 			path = Pupload;
 			sourceTree = "<group>";
 		};
@@ -253,7 +266,9 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Pupload/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Pupload;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pupload connects to your Pupload server on your home network to back up your photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -281,7 +296,9 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Pupload/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Pupload;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Pupload connects to your Pupload server on your home network to back up your photos.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
