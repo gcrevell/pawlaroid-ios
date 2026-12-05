@@ -32,6 +32,16 @@ struct InstallIDTests {
         #expect(UUID(uuidString: id) != nil)
     }
 
+    @Test("A stored UUID with trailing junk is read back in its canonical form")
+    func canonicalForm() throws {
+        try keychain.delete()
+        defer { try? keychain.delete() }
+        let uuid = UUID().uuidString
+        try keychain.write(Data((uuid + "\0").utf8))
+
+        #expect(try InstallID(keychain: keychain).read() == uuid)
+    }
+
     @Test("Writing over an existing item replaces its value")
     func writeReplaces() throws {
         try keychain.delete()
@@ -50,14 +60,36 @@ struct InstallIDTests {
         try keychain.delete()
     }
 
-    @Test("The item stays available after first unlock, on this device only")
-    func accessibilityIsKept() throws {
+    @Test("A new item is available after first unlock, on this device only")
+    func addSetsAccessibility() throws {
         try keychain.delete()
         defer { try? keychain.delete() }
 
         try keychain.write(Data("one".utf8))
+
+        #expect(try accessibility() == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+    }
+
+    @Test("Writing over an item made with other accessibility fixes it")
+    func updateSetsAccessibility() throws {
+        try keychain.delete()
+        defer { try? keychain.delete() }
+        let seed: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: keychain.service,
+            kSecAttrAccount: keychain.account,
+            kSecValueData: Data("one".utf8),
+            kSecAttrAccessible: kSecAttrAccessibleWhenUnlocked,
+        ]
+        #expect(SecItemAdd(seed as CFDictionary, nil) == errSecSuccess)
+
         try keychain.write(Data("two".utf8))
 
+        #expect(try accessibility() == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        #expect(try keychain.read() == Data("two".utf8))
+    }
+
+    private func accessibility() throws -> String? {
         var result: CFTypeRef?
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
@@ -67,7 +99,7 @@ struct InstallIDTests {
         ]
         #expect(SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess)
         let attributes = try #require(result as? [String: Any])
-        #expect(attributes[kSecAttrAccessible as String] as? String == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        return attributes[kSecAttrAccessible as String] as? String
     }
 
     @Test("A Keychain failure names the call and the reason")

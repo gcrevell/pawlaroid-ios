@@ -6,8 +6,8 @@ struct InstallID: Sendable {
     func read() throws -> String {
         if let data = try keychain.read(),
            let stored = String(data: data, encoding: .utf8),
-           UUID(uuidString: stored) != nil {
-            return stored
+           let uuid = UUID(uuidString: stored) {
+            return uuid.uuidString
         }
         let made = UUID().uuidString
         try keychain.write(Data(made.utf8))
