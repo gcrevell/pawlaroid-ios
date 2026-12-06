@@ -6,12 +6,17 @@ import Testing
 private let pupload = ServerInfo(version: "2026.11.3", setupNeeded: false)
 private let alexAccount = User(id: 1, username: "alex", isAdmin: true, createdAt: "2026-11-01T09:00:00.000Z")
 
+private let newAnswer = SignInAnswer(user: alexAccount, token: "new-token", device: .init(id: 8, name: "iPhone"))
+private let installID = "0F8FAD5B-D9CB-469F-A165-70867728950E"
+
 private final class FakeServer: ServerAPI, Sendable {
     struct Answers {
         var info: Result<ServerInfo, any Error> = .success(pupload)
         var me: Result<User, any Error> = .success(alexAccount)
+        var signIn: Result<SignInAnswer, any Error> = .success(newAnswer)
         var signOut: Result<Void, any Error> = .success(())
         var duringMe: (@MainActor @Sendable () async -> Void)?
+        var duringSignIn: (@MainActor @Sendable () async -> Void)?
         var duringSignOut: (@MainActor @Sendable () async -> Void)?
     }
 
@@ -20,10 +25,17 @@ private final class FakeServer: ServerAPI, Sendable {
         let token: String?
     }
 
+    struct SignIn: Equatable {
+        let username: String
+        let password: String
+        let device: DeviceBody
+    }
+
     struct Calls: Equatable {
         var clients: [Client] = []
         var info = 0
         var me = 0
+        var signIns: [SignIn] = []
         var signOut = 0
     }
 
@@ -55,6 +67,15 @@ private final class FakeServer: ServerAPI, Sendable {
         return try state.withLock { $0.answers.me }.get()
     }
 
+    func signIn(username: String, password: String, device: DeviceBody) async throws -> SignInAnswer {
+        let interruption = state.withLock {
+            $0.calls.signIns.append(SignIn(username: username, password: password, device: device))
+            return $0.answers.duringSignIn.take()
+        }
+        await interruption?()
+        return try state.withLock { $0.answers.signIn }.get()
+    }
+
     func signOut() async throws {
         let interruption = state.withLock { $0.calls.signOut += 1; return $0.answers.duringSignOut.take() }
         await interruption?()
@@ -66,6 +87,11 @@ private protocol InfoOnlyServer: ServerAPI {}
 
 extension InfoOnlyServer {
     func me() async throws -> User {
+        Issue.record("\(Self.self) answers only info()")
+        throw CancellationError()
+    }
+
+    func signIn(username: String, password: String, device: DeviceBody) async throws -> SignInAnswer {
         Issue.record("\(Self.self) answers only info()")
         throw CancellationError()
     }
@@ -803,5 +829,169 @@ struct AppModelTests {
         }
         await model.decline()
         #expect(server.calls.signOut == 1)
+    }
+
+    private func checkedModel(
+        _ server: FakeServer, store: FakeSessionStore = FakeSessionStore(),
+        installID: @escaping @Sendable () throws -> String = { installID }
+    ) async -> AppModel {
+        let model = AppModel(sessionStore: store, makeClient: server.makeClient(for:token:), installID: installID)
+        model.address = "192.168.1.20:7875"
+        await model.checkServer()
+        model.username = "alex"
+        model.password = " correct horse battery "
+        return model
+    }
+
+    private let localOrigin = URL(string: "http://192.168.1.20:7875")!
+
+    @Test("Sign in sends the install ID, the trimmed Device name and the model, with the username and password as typed", .timeLimit(.minutes(1)))
+    func signInSendsDeviceBody() async {
+        let server = FakeServer()
+        let model = await checkedModel(server)
+        model.deviceName = "  Work iPhone \n"
+        await model.signIn()
+        #expect(server.calls.signIns == [.init(
+            username: "alex", password: " correct horse battery ",
+            device: DeviceBody(installId: installID, name: "Work iPhone", model: DeviceModel.identifier))])
+        #expect(server.calls.clients == [.init(origin: localOrigin, token: nil), .init(origin: localOrigin, token: nil)])
+    }
+
+    @Test("Sign in is off for an empty Device name, and sends nothing", .timeLimit(.minutes(1)), arguments: ["", "   ", " \n\t "])
+    func signInOffForEmptyDeviceName(name: String) async {
+        let server = FakeServer()
+        let model = await checkedModel(server)
+        #expect(model.canSignIn)
+        model.deviceName = name
+        #expect(!model.canSignIn)
+        await model.signIn()
+        #expect(server.calls.signIns.isEmpty)
+    }
+
+    @Test("Sign in is off on the server and no-accounts steps, and sends nothing", .timeLimit(.minutes(1)), arguments: [false, true])
+    func signInOffBeforeAnAccountStep(hasNoAccounts: Bool) async {
+        let server = FakeServer(.success(hasNoAccounts ? noAccounts : pupload))
+        let model = await checkedModel(server)
+        if !hasNoAccounts { model.change() }
+        #expect(model.step == (hasNoAccounts ? .noAccounts : .server))
+        #expect(!model.canSignIn)
+        await model.signIn()
+        #expect(server.calls.signIns.isEmpty)
+    }
+
+    @Test("Sign in sends nothing while signed in or on Confirm pairing, even with a checked server", .timeLimit(.minutes(1)))
+    func signInOnlyOnSetup() async {
+        let server = FakeServer()
+        let model = await checkedModel(server)
+        for phase in [AppModel.Phase.signedIn(alex), confirming] {
+            model.phase = phase
+            #expect(model.checkedServer != nil)
+            await model.signIn()
+            #expect(model.phase == phase)
+        }
+        #expect(server.calls.signIns.isEmpty)
+    }
+
+    @Test("A 201 shows Confirm pairing with the checked server and the answer, saves nothing, clears the password and keeps the username", .timeLimit(.minutes(1)))
+    func signInShowsConfirmPairing() async throws {
+        let store = FakeSessionStore()
+        let model = await checkedModel(FakeServer(), store: store)
+        let server = try #require(model.checkedServer)
+        await model.signIn()
+        #expect(model.phase == .confirmPairing(server, newAnswer))
+        #expect(store.calls.saves.isEmpty)
+        #expect(model.password.isEmpty)
+        #expect(model.username == "alex")
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A refused sign-in stays at the Sign in step with the password kept and nothing saved", .timeLimit(.minutes(1)))
+    func refusedSignInChangesNothing() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized("Wrong username or password."))
+        let store = FakeSessionStore()
+        let model = await checkedModel(server, store: store)
+        await model.signIn()
+        #expect(server.calls.signIns.count == 1)
+        #expect(model.phase == .setup)
+        #expect(model.step == .account)
+        #expect(model.password == " correct horse battery ")
+        #expect(store.calls.saves.isEmpty)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("While a sign-in waits, Sign in is off and a second one sends nothing", .timeLimit(.minutes(1)))
+    func secondSignInWhileWaiting() async {
+        let server = FakeServer()
+        let model = await checkedModel(server)
+        server.answers.duringSignIn = {
+            #expect(model.isSigningIn)
+            #expect(!model.canSignIn)
+            await model.signIn()
+            #expect(server.calls.signIns.count == 1)
+        }
+        await model.signIn()
+        #expect(server.calls.signIns.count == 1)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A 201 that arrives after Change leaves Setup at the server step, saves nothing and signs the new token out", .timeLimit(.minutes(1)))
+    func answerAfterChangeIsSignedOut() async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = await checkedModel(server, store: store)
+        let clientsBefore = server.calls.clients.count
+        server.answers.duringSignIn = { model.change() }
+        server.answers.duringSignOut = { #expect(!model.isSigningIn) }
+        await model.signIn()
+        #expect(model.phase == .setup)
+        #expect(model.step == .server)
+        #expect(store.calls.saves.isEmpty)
+        #expect(server.calls.signOut == 1)
+        #expect(Array(server.calls.clients.dropFirst(clientsBefore)) == [
+            .init(origin: localOrigin, token: nil), .init(origin: localOrigin, token: "new-token"),
+        ])
+    }
+
+    @Test("An install ID that can't be read sends nothing and leaves Sign in on", .timeLimit(.minutes(1)))
+    func installIDFailureSendsNothing() async {
+        let server = FakeServer()
+        let model = await checkedModel(server) { throw KeychainError(call: "SecItemCopyMatching", status: -25308) }
+        await model.signIn()
+        #expect(server.calls.signIns.isEmpty)
+        #expect(server.calls.clients.count == 1)
+        #expect(model.phase == .setup)
+        #expect(!model.isSigningIn)
+        #expect(model.canSignIn)
+    }
+
+    @Test("After Don't back up, the username and Device name are kept and the password is empty", .timeLimit(.minutes(1)))
+    func declineKeepsUsernameAndDeviceName() async {
+        let model = await checkedModel(FakeServer())
+        model.deviceName = "Work iPhone"
+        await model.signIn()
+        await model.decline()
+        #expect(model.phase == .setup)
+        #expect(model.username == "alex")
+        #expect(model.deviceName == "Work iPhone")
+        #expect(model.password.isEmpty)
+    }
+
+    @Test("After Sign out, and after a 401 from the session check, the username and Device name are the saved session's", .timeLimit(.minutes(1)))
+    func endedSessionFillsUsernameAndDeviceName() async {
+        let signedOut = signedInModel(FakeServer())
+        await signedOut.signOut()
+        #expect(signedOut.username == alex.username)
+        #expect(signedOut.deviceName == alex.deviceName)
+        #expect(signedOut.password.isEmpty)
+
+        let server = FakeServer()
+        server.answers.me = .failure(APIError.unauthorized(nil))
+        let refused = signedInModel(server)
+        await refused.checkSession()
+        #expect(refused.phase == .setup)
+        #expect(refused.username == alex.username)
+        #expect(refused.deviceName == alex.deviceName)
+        #expect(refused.password.isEmpty)
     }
 }

@@ -98,16 +98,23 @@ final class AppModel {
     private(set) var serverProblem: ServerProblem?
     private(set) var connection: Connection?
     private(set) var saveFailed = false
+    var username = ""
+    var password = ""
+    var deviceName = DeviceModel.defaultName
+    private(set) var isSigningIn = false
 
     let sessionStore: any SessionStore
     private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
+    private let installID: @Sendable () throws -> String
 
     init(
         sessionStore: any SessionStore,
-        makeClient: @escaping @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI = { APIClient(origin: $0, token: $1) }
+        makeClient: @escaping @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI = { APIClient(origin: $0, token: $1) },
+        installID: @escaping @Sendable () throws -> String = { try InstallID().read() }
     ) {
         self.sessionStore = sessionStore
         self.makeClient = makeClient
+        self.installID = installID
         phase = (try? sessionStore.read()).map(Phase.signedIn) ?? .setup
     }
 
@@ -118,6 +125,14 @@ final class AppModel {
 
     var canCheck: Bool {
         step != .account && !isChecking && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canSignIn: Bool {
+        step == .account && !isSigningIn && !trimmedDeviceName.isEmpty
+    }
+
+    private var trimmedDeviceName: String {
+        deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var addressHelp: AddressHelp {
@@ -163,6 +178,34 @@ final class AppModel {
         checkedServer = nil
     }
 
+    func signIn() async {
+        guard phase == .setup, canSignIn, let server = checkedServer else { return }
+        guard let origin = URL(string: server.address.origin) else {
+            preconditionFailure("ServerAddress made the origin \(server.address.origin), which isn't a URL. Fix ServerAddress to refuse it.")
+        }
+        let device: DeviceBody
+        do {
+            device = DeviceBody(installId: try installID(), name: trimmedDeviceName, model: DeviceModel.identifier)
+        } catch {
+            return
+        }
+        isSigningIn = true
+        let answer: SignInAnswer
+        do {
+            answer = try await makeClient(origin, nil).signIn(username: username, password: password, device: device)
+        } catch {
+            isSigningIn = false
+            return
+        }
+        isSigningIn = false
+        guard phase == .setup, checkedServer == server else {
+            try? await makeClient(origin, answer.token).signOut()
+            return
+        }
+        password = ""
+        phase = .confirmPairing(server, answer)
+    }
+
     func checkSession() async {
         guard case .signedIn(let session) = phase else { return }
         guard let client = client(for: session) else {
@@ -195,6 +238,8 @@ final class AppModel {
         checkedServer = nil
         connection = nil
         address = session.origin
+        username = session.username
+        deviceName = session.deviceName
         phase = .setup
     }
 
