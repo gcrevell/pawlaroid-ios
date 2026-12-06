@@ -1,6 +1,6 @@
 # Pupload for iOS
 
-The iPhone and iPad app for [Pupload](https://github.com/gcrevell/pupload-server), which backs up your iCloud photos to your own server. For now it's the Setup page, which lays out the three steps to connect to a server: its address, your account and this device's name. Setup checks the server's address, and signing in comes later.
+The iPhone and iPad app for [Pupload](https://github.com/gcrevell/pupload-server), which backs up your iCloud photos to your own server. For now it connects to your server: the Setup page checks the server's address and signs in with your username and password, and once you confirm the server, Pupload shows that it's signed in. Backing up photos comes later.
 
 <img src="docs/setup.png" width="250" alt="Pupload's Setup page on an iPhone 18 Pro Max, with an empty Address field and the Check server button turned off">
 
