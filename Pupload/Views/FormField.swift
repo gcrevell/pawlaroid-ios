@@ -3,15 +3,17 @@ import SwiftUI
 struct FormField<Control: View, Accessory: View>: View {
     let label: String
     var isFocused: FocusState<Bool>.Binding
+    let hasError: Bool
     @ViewBuilder let control: Control
     @ViewBuilder let accessory: Accessory
 
     init(
-        _ label: String, isFocused: FocusState<Bool>.Binding,
+        _ label: String, isFocused: FocusState<Bool>.Binding, hasError: Bool = false,
         @ViewBuilder control: () -> Control, @ViewBuilder accessory: () -> Accessory
     ) {
         self.label = label
         self.isFocused = isFocused
+        self.hasError = hasError
         self.control = control()
         self.accessory = accessory()
     }
@@ -20,7 +22,7 @@ struct FormField<Control: View, Accessory: View>: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(label).font(.footnote.weight(.medium))
-                    .foregroundStyle(isFocused.wrappedValue ? Color.focusedLabel : Color.textSecondary)
+                    .foregroundStyle(hasError ? Color.stateError : isFocused.wrappedValue ? Color.focusedLabel : Color.textSecondary)
                     .accessibilityHidden(true)
                 control.focused(isFocused).accessibilityLabel(label)
             }
@@ -31,8 +33,8 @@ struct FormField<Control: View, Accessory: View>: View {
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
         .background(.primary.opacity(0.08), in: .rect(cornerRadius: 14))
         .overlay {
-            if isFocused.wrappedValue {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor, lineWidth: 2)
+            if hasError || isFocused.wrappedValue {
+                RoundedRectangle(cornerRadius: 14).strokeBorder(hasError ? Color.stateError : Color.accentColor, lineWidth: 2)
             }
         }
         .contentShape(.rect)
@@ -41,8 +43,8 @@ struct FormField<Control: View, Accessory: View>: View {
 }
 
 extension FormField where Accessory == EmptyView {
-    init(_ label: String, isFocused: FocusState<Bool>.Binding, @ViewBuilder control: () -> Control) {
-        self.init(label, isFocused: isFocused, control: control) { EmptyView() }
+    init(_ label: String, isFocused: FocusState<Bool>.Binding, hasError: Bool = false, @ViewBuilder control: () -> Control) {
+        self.init(label, isFocused: isFocused, hasError: hasError, control: control) { EmptyView() }
     }
 }
 
