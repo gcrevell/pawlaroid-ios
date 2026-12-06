@@ -28,6 +28,39 @@ private final class FakeServer: ServerAPI, Sendable {
     }
 }
 
+private final class WaitingServer: ServerAPI, Sendable {
+    let infoWasCalled: AsyncStream<Void>
+    private let signal: AsyncStream<Void>.Continuation
+    private let asked = Mutex<[URL]>([])
+    private let waiting = Mutex<CheckedContinuation<ServerInfo, any Error>?>(nil)
+
+    init() {
+        (infoWasCalled, signal) = AsyncStream.makeStream()
+    }
+
+    var origins: [URL] { asked.withLock { $0 } }
+
+    func makeClient(for origin: URL) -> any ServerAPI {
+        asked.withLock { $0.append(origin) }
+        return self
+    }
+
+    func info() async throws -> ServerInfo {
+        try await withCheckedThrowingContinuation { continuation in
+            waiting.withLock { $0 = continuation }
+            signal.yield()
+        }
+    }
+
+    func answer(with info: ServerInfo) {
+        let continuation = waiting.withLock { state in
+            defer { state = nil }
+            return state
+        }
+        continuation?.resume(returning: info)
+    }
+}
+
 @MainActor
 struct AppModelTests {
     private func model(using server: FakeServer, typing address: String = "192.168.1.20:7875") -> AppModel {
@@ -95,5 +128,45 @@ struct AppModelTests {
         let model = AppModel()
         model.address = typed
         #expect(model.addressHelp == help)
+    }
+
+    @Test("A second check while the first is waiting does nothing", .timeLimit(.minutes(1)))
+    func secondCheckWhileWaiting() async {
+        let server = WaitingServer()
+        let model = AppModel(makeClient: server.makeClient(for:))
+        model.address = "192.168.1.20:7875"
+        var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
+
+        let first = Task { await model.checkServer() }
+        await infoWasCalled.next()
+        #expect(model.isChecking)
+        #expect(!model.canCheck)
+
+        await model.checkServer()
+        #expect(server.origins.count == 1)
+
+        server.answer(with: pupload)
+        await first.value
+        #expect(model.step == .account)
+        #expect(!model.isChecking)
+    }
+
+    @Test("An answer that arrives after the field changed is dropped", .timeLimit(.minutes(1)))
+    func answerAfterFieldChanged() async {
+        let server = WaitingServer()
+        let model = AppModel(makeClient: server.makeClient(for:))
+        model.address = "192.168.1.20:7875"
+        var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
+
+        let check = Task { await model.checkServer() }
+        await infoWasCalled.next()
+        model.address = "192.168.1.21:7875"
+        server.answer(with: pupload)
+        await check.value
+
+        #expect(model.step == .server)
+        #expect(model.checkedServer == nil)
+        #expect(!model.isChecking)
+        #expect(model.address == "192.168.1.21:7875")
     }
 }

@@ -48,13 +48,15 @@ final class AppModel {
     }
 
     func checkServer() async {
-        guard let server = try? ServerAddress(address) else { return }
+        guard !isChecking else { return }
+        let typed = address
+        guard let server = try? ServerAddress(typed) else { return }
         guard let origin = URL(string: server.origin) else {
             preconditionFailure("ServerAddress made the origin \(server.origin), which isn't a URL. Fix ServerAddress to refuse it.")
         }
         isChecking = true
         defer { isChecking = false }
-        guard let info = try? await makeClient(origin).info(), !info.setupNeeded else { return }
+        guard let info = try? await makeClient(origin).info(), !info.setupNeeded, typed == address else { return }
         checkedServer = CheckedServer(address: server, info: info)
     }
 
