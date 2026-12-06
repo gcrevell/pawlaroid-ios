@@ -6,19 +6,23 @@ set -euo pipefail
 scripts="$(dirname "$0")"
 target="${1:-}"
 
+phone_choice="Run on my iPhone"
+testflight_choice="Upload to TestFlight"
+
 if [[ -z "$target" && "$(git branch --show-current)" == main ]]; then
-  if [[ ! -t 0 ]]; then
-    echo "On main, scripts/build asks where to send the build. Run it in a terminal, or pass phone or testflight." >&2
-    exit 1
+  if [[ -t 0 ]]; then
+    PS3="Build for: "
+    select choice in "$phone_choice" "$testflight_choice"; do
+      [[ -n "$choice" ]] && break
+    done
+  else
+    choice="$(osascript -e "choose from list {\"$phone_choice\", \"$testflight_choice\"} with prompt \"Build Pupload for:\" default items {\"$phone_choice\"}")"
   fi
-  PS3="Build for: "
-  select choice in "Run on my iPhone" "Upload to TestFlight"; do
-    case "$REPLY" in
-      1) target=phone; break ;;
-      2) target=testflight; break ;;
-    esac
-  done
-  [[ -n "$target" ]] || exit 1
+  case "${choice:-}" in
+    "$phone_choice") target=phone ;;
+    "$testflight_choice") target=testflight ;;
+    *) echo "Canceled." >&2; exit 1 ;;
+  esac
 fi
 
 case "${target:-phone}" in
