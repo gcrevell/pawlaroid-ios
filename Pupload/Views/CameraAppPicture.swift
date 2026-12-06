@@ -1,9 +1,8 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// A still of the Camera app looking at the Devices page's QR code, with its yellow "Open in
-/// Pupload" button. It's a picture of another app, so it stays dark and the same size whatever the
-/// appearance and text size. Its QR code is made from plain words, so scanning it opens nothing.
+/// A still of the Camera app showing "Open in Pupload" under the Devices page's QR code. It's a
+/// picture of another app, so it stays dark and the same size whatever the appearance and text size.
 struct CameraAppPicture: View {
     private static let qrCode: Image = {
         let filter = CIFilter.qrCodeGenerator()
@@ -32,13 +31,17 @@ struct CameraAppPicture: View {
                 stops: [.init(color: swatch(0x2A2723), location: 0), .init(color: swatch(0x1E1B17), location: 0.55),
                         .init(color: swatch(0x3B2F24), location: 0.56), .init(color: swatch(0x2C231B), location: 1)],
                 startPoint: .top, endPoint: .bottom)
-            EllipticalGradient(
-                colors: [Color(red: 1, green: 214 / 255, blue: 160 / 255).opacity(0.32), .clear],
-                center: .init(x: 0.78, y: 0.08), endRadiusFraction: 0.42)
+            glow(swatch(0xFFD6A0).opacity(0.32), x: 0.78, y: 0.08, xRadius: 0.42, yRadius: 0.28)
+            glow(swatch(0x7A5C3C).opacity(0.55), x: 0.2, y: 1, xRadius: 0.49, yRadius: 0.35)
         }
         .padding(-40)
         .blur(radius: 6)
         .background(swatch(0x17140F))
+    }
+
+    private func glow(_ color: Color, x: Double, y: Double, xRadius: Double, yRadius: Double) -> some View {
+        EllipticalGradient(colors: [color, .clear], center: .init(x: x, y: y), endRadiusFraction: xRadius)
+            .scaleEffect(x: 1, y: yRadius / xRadius, anchor: .init(x: x, y: y))
     }
 
     private var scene: some View {
@@ -52,7 +55,6 @@ struct CameraAppPicture: View {
     private var laptop: some View {
         page
             .padding(7)
-            .frame(width: 330, height: 214)
             .background(swatch(0x0D0D0F), in: .rect(cornerRadius: 14))
             .overlay(alignment: .bottom) {
                 UnevenRoundedRectangle(bottomLeadingRadius: 10, bottomTrailingRadius: 10)
@@ -81,8 +83,7 @@ struct CameraAppPicture: View {
             popover.frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 14).padding(.top, 28)
         }
         .frame(width: 316, height: 200, alignment: .topLeading)
-        .blur(radius: 0.4)
-        .brightness(-0.04)
+        .colorMultiply(Color(white: 0.96))
         .clipShape(.rect(cornerRadius: 7))
     }
 
@@ -116,13 +117,13 @@ struct CameraAppPicture: View {
 
     private var tag: some View {
         HStack(spacing: 5) {
-            Image(systemName: "camera")
+            Image(systemName: "camera").imageScale(.small)
             Text("Camera app")
         }
         .font(.footnote.weight(.semibold))
         .foregroundStyle(.white)
-        .padding(.init(top: 3, leading: 8, bottom: 3, trailing: 10))
-        .background(.ultraThinMaterial, in: .capsule)
+        .padding(.init(top: 4, leading: 8, bottom: 4, trailing: 10))
+        .background(Color.surfacePanel.opacity(0.62), in: .capsule)
         .overlay { Capsule().strokeBorder(.white.opacity(0.13), lineWidth: 1) }
     }
 
