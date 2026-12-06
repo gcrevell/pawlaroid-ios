@@ -1119,14 +1119,14 @@ struct AppModelTests {
         #expect(model.canSignIn)
     }
 
-    @Test("Change brings back Password, and checking the same server again leaves it there", .timeLimit(.minutes(1)))
-    func changeBringsBackPassword() async {
+    @Test("Checking the same server again keeps QR code, and Change brings back Password", .timeLimit(.minutes(1)))
+    func qrCodeLastsUntilChange() async {
         let model = await checkedModel(FakeServer())
         model.signInMethod = .qrCode
-        model.change()
-        #expect(model.signInMethod == .password)
         await model.checkServer()
         #expect(model.step == .account)
+        #expect(model.signInMethod == .qrCode)
+        model.change()
         #expect(model.signInMethod == .password)
     }
 }
