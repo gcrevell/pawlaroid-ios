@@ -104,7 +104,7 @@ final class AppModel {
     var password = ""
     var deviceName = DeviceModel.defaultName
     private(set) var isSigningIn = false
-    private(set) var signInProblem: String?
+    private(set) var signInProblem: APIError?
 
     let sessionStore: any SessionStore
     private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
@@ -200,7 +200,7 @@ final class AppModel {
         } catch {
             isSigningIn = false
             guard phase == .setup, checkedServer == server, let error = error as? APIError else { return }
-            signInProblem = error.message
+            signInProblem = error
             if case .unauthorized = error { password = "" }
             return
         }

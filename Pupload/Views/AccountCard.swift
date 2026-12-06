@@ -33,10 +33,18 @@ struct AccountCard: View {
                     .onSubmit { deviceNameFocused.wrappedValue = true }
             }
             if let problem = model.signInProblem {
-                Callout(.error, message: problem)
+                Callout(.error, message: problem.message, systemImage: Self.systemImage(for: problem))
                     .padding(.top, 2)
                     .id(Self.problemID)
             }
+        }
+    }
+
+    private static func systemImage(for problem: APIError) -> String? {
+        switch problem {
+        case .rateLimited: "clock"
+        case .unreachable: "wifi.exclamationmark"
+        default: nil
         }
     }
 }
