@@ -76,14 +76,22 @@ struct Hero: View {
                     .font(.subheadline).foregroundStyle(Color.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "pawprint.fill")
-                .font(.system(size: 24))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 52, height: 52)
-                .background(Color.accentColor.opacity(0.18), in: .rect(cornerRadius: 15))
-                .accessibilityHidden(true)
+            PuploadMark(size: 52)
         }
         .padding(.init(top: 12, leading: 20, bottom: 18, trailing: 20))
+    }
+}
+
+struct PuploadMark: View {
+    let size: Double
+
+    var body: some View {
+        Image(systemName: "pawprint.fill")
+            .font(.system(size: size * 6 / 13))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: size, height: size)
+            .background(Color.accentColor.opacity(0.18), in: .rect(cornerRadius: size * 15 / 52))
+            .accessibilityHidden(true)
     }
 }
 
