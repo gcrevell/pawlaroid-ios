@@ -7,30 +7,45 @@ struct ServerCard: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
+        StepCard(step: 1, title: "Server", status: model.step == .server ? .open : model.step == .noAccounts ? .warning : .done, values: doneValues, change: model.change) {
+            if model.step == .noAccounts {
+                noAccounts
+            } else {
+                addressFields
+            }
+        }
+    }
+
+    private var noAccounts: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            doneValues.first?.font(.subheadline).foregroundStyle(Color.primary)
+            Callout(.warning, title: "Pupload needs its first account", message: "This server has no accounts yet. Create one with the setup code from the server's log, then sign in here.", systemImage: "person")
+        }
+    }
+
+    private var addressFields: some View {
         @Bindable var model = model
-        StepCard(step: 1, title: "Server", status: model.step == .server ? .open : .done, values: doneValues, change: model.change) {
-            VStack(alignment: .leading, spacing: 8) {
-                FormField("Address", isFocused: $isFocused, hasError: model.serverProblem != nil) {
-                    TextField("Address", text: $model.address, prompt: Text("pi.local:7875").foregroundStyle(Color.textMuted))
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.go)
-                        .onSubmit { if model.canCheck { Task { await model.checkServer() } } }
-                        .accessibilityHint(model.addressHelp.text)
-                } accessory: {
-                    if !model.address.isEmpty {
-                        ClearButton(text: $model.address, isFocused: $isFocused)
-                    }
+        return VStack(alignment: .leading, spacing: 8) {
+            FormField("Address", isFocused: $isFocused, hasError: model.serverProblem != nil) {
+                TextField("Address", text: $model.address, prompt: Text("pi.local:7875").foregroundStyle(Color.textMuted))
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit { if model.canCheck { Task { await model.checkServer() } } }
+                    .accessibilityHint(model.addressHelp.text)
+            } accessory: {
+                if !model.address.isEmpty {
+                    ClearButton(text: $model.address, isFocused: $isFocused)
                 }
-                if let problem = model.serverProblem {
-                    Callout(.error, title: problem.title, message: problem.message, systemImage: problem.systemImage)
-                        .padding(.top, 2)
-                        .id(Self.problemID)
-                } else {
-                    AddressHelpLine(help: model.addressHelp)
-                }
+            }
+            if let problem = model.serverProblem {
+                Callout(.error, title: problem.title, message: problem.message, systemImage: problem.systemImage)
+                    .padding(.top, 2)
+                    .id(Self.problemID)
+            } else {
+                AddressHelpLine(help: model.addressHelp)
             }
         }
     }
