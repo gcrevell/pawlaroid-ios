@@ -1,32 +1,38 @@
 import SwiftUI
 
 struct ServerCard: View {
-    @Binding var address: String
+    @Environment(AppModel.self) private var model
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        StepCard(step: 1, title: "Server", status: .open) {
+        @Bindable var model = model
+        StepCard(step: 1, title: "Server", status: model.step == .server ? .open : .done, values: doneValues, change: model.change) {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Address").font(.footnote.weight(.medium)).foregroundStyle(Color.textSecondary).accessibilityHidden(true)
-                    TextField("Address", text: $address, prompt: Text("pi.local:7875").foregroundStyle(Color.textMuted))
+                    TextField("Address", text: $model.address, prompt: Text("pi.local:7875").foregroundStyle(Color.textMuted))
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit { if model.canCheck { Task { await model.checkServer() } } }
                         .focused($isFocused)
-                        .accessibilityHint(help)
+                        .accessibilityHint(model.addressHelp)
                 }
                 .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 14))
                 .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
                 .background(.primary.opacity(0.08), in: .rect(cornerRadius: 14))
                 .contentShape(.rect)
                 .onTapGesture { isFocused = true }
-                Text(help).font(.footnote).foregroundStyle(Color.textMuted).padding(.horizontal, 4)
+                Text(model.addressHelp).font(.footnote).foregroundStyle(Color.textMuted).padding(.horizontal, 4)
                     .accessibilityHidden(true)
             }
         }
     }
 
-    private let help = "The address you open Pupload at in a browser."
+    private var doneValues: [Text] {
+        guard let checked = model.checkedServer else { return [] }
+        return [Text("\(Text(checked.shownAddress).monospaced()) · Pupload \(checked.info.version)")]
+    }
 }
