@@ -53,8 +53,9 @@ struct ServerAddress: Equatable, Sendable {
 
     private static func isPlainHost(_ host: String) -> Bool {
         if host.hasPrefix("[") {
+            // Brackets hold only an IPv6 address. URLSession drops them, so [134744072] would reach 8.8.8.8.
             let literal = host.dropFirst().dropLast()
-            return host.hasSuffix("]") && !literal.isEmpty && literal.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
+            return host.hasSuffix("]") && literal.contains(":") && literal.allSatisfy { $0.isHexDigit || $0 == ":" || $0 == "." }
         }
         return !host.isEmpty && host.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }
     }

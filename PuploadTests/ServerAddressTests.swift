@@ -152,6 +152,7 @@ struct ServerAddressTests {
     @Test("An address with a bad host or port is refused", arguments: [
         "http://", "https:///x", "pi.local:abc", "pi.local:0", "pi.local:65536", "pi.local:99999999999999999999", "pi .local", "fd00::1:7875",
         "evil.com%2F.local", "pi.local%40evil.com", "pi.local%23x", "[fe80::1%25en0]:7875", "héllo.local", "bücher.example:8443", "pi_1.local",
+        "[134744072]", "[2130706433]:7875", "http://[134744072]", "[127.0.0.1]", "[1]", "[abc]",
     ])
     func invalidRefused(typed: String) {
         #expect(refusal(typed) == .invalid)
