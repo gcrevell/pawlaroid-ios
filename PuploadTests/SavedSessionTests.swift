@@ -4,8 +4,8 @@ import Testing
 
 @Suite(.serialized)
 struct SavedSessionTests {
-    let sessionKeychain = Keychain(service: "com.pupload.Pupload.tests", account: "session")
-    let installIDKeychain = Keychain(service: "com.pupload.Pupload.tests", account: "installId")
+    let sessionKeychain = Keychain(service: "com.pupload.Pupload.tests.session", account: "session")
+    let installIDKeychain = Keychain(service: "com.pupload.Pupload.tests.session", account: "installId")
     let session = SavedSession(
         origin: "http://192.168.1.20:7875",
         token: "abc123",
@@ -13,6 +13,11 @@ struct SavedSessionTests {
         deviceId: 7,
         deviceName: "Alex's iPhone"
     )
+
+    @Test("The app's session item is not its install ID item")
+    func itemOfItsOwn() {
+        #expect(SavedSession.keychain != InstallID().keychain)
+    }
 
     @Test("A saved session is read back whole")
     func savedAndReadBack() throws {

@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-struct Keychain: Sendable {
+struct Keychain: Sendable, Equatable {
     let service: String
     let account: String
 
