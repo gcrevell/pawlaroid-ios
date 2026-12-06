@@ -953,6 +953,18 @@ struct AppModelTests {
         ])
     }
 
+    @Test("A 201 that arrives once the phase has moved on keeps that phase, saves nothing and signs the new token out", .timeLimit(.minutes(1)))
+    func answerAfterPhaseMovedIsSignedOut() async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = await checkedModel(server, store: store)
+        server.answers.duringSignIn = { model.phase = .signedIn(alex) }
+        await model.signIn()
+        #expect(model.phase == .signedIn(alex))
+        #expect(store.calls.saves.isEmpty)
+        #expect(server.calls.signOut == 1)
+    }
+
     @Test("An install ID that can't be read sends nothing and leaves Sign in on", .timeLimit(.minutes(1)))
     func installIDFailureSendsNothing() async {
         let server = FakeServer()
