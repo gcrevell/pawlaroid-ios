@@ -25,6 +25,18 @@ scripts/run-on-phone
 
 It finds the paired iPhone that's in reach, and the team signed in to Xcode. If it finds more than one of either, set `PUPLOAD_DEVICE` to the phone's name or UDID, or `DEVELOPMENT_TEAM` to your team ID. Set `PUPLOAD_BUNDLE_ID` to use a bundle ID other than `com.pupload.Pupload`. The phone has to be unlocked for the app to open.
 
+## Ship to TestFlight
+
+Needs a paid Apple Developer Program membership. Once, in [App Store Connect](https://appstoreconnect.apple.com/apps), create the app: **+ › New App**, platform iOS, name **Pupload**, your bundle ID, and any SKU (e.g. `pupload`). If the bundle ID isn't in the list, register it under [Identifiers](https://developer.apple.com/account/resources/identifiers/list) first. Then, for each build:
+
+```sh
+scripts/testflight
+```
+
+It archives a Release build, numbers it from the current UTC time (`YYYYMMDD.HHMM`) so every upload is higher than the last, and uploads it. Its version is the newest `vYYYY.M.N` tag at or before the commit, which the Version workflow puts on every push to `main`. It picks the team and bundle ID the same way `scripts/run-on-phone` does. Once App Store Connect finishes processing, the build shows up under **TestFlight**.
+
+`scripts/build` picks between the two: on a branch it runs the app on your iPhone, and on `main` it asks whether to do that or upload to TestFlight. Pass `phone` or `testflight` to skip the question.
+
 ## Build and test a change
 
 Build for the simulator from the command line:
