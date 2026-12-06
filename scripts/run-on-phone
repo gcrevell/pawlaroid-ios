@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Builds Pupload in Debug, installs it on an iPhone paired with this Mac, over the local network or a cable, and opens it.
+# Usage: [PUPLOAD_DEVICE=<device name or UDID>] [DEVELOPMENT_TEAM=<team ID>] [PUPLOAD_BUNDLE_ID=<bundle ID>] scripts/run-on-phone
+set -euo pipefail
+
+source "$(dirname "$0")/signing.sh"
+cd "$(git rev-parse --show-toplevel)"
+
+devices_json="$(mktemp)"
+trap 'rm -f "$devices_json"' EXIT
+xcrun devicectl list devices --quiet --json-output "$devices_json" >/dev/null
+
+phones="$(jq -r --arg want "${PUPLOAD_DEVICE:-}" '.result.devices[]
+  | select(.hardwareProperties.reality == "physical" and .hardwareProperties.deviceType == "iPhone")
+  | select(.connectionProperties.pairingState == "paired" and .connectionProperties.tunnelState != "unavailable")
+  | select($want == "" or .deviceProperties.name == $want or .hardwareProperties.udid == $want)
+  | "\(.hardwareProperties.udid)\t\(.deviceProperties.name)"' "$devices_json")"
+
+if [[ -z "$phones" ]]; then
+  echo "No iPhone${PUPLOAD_DEVICE:+ named $PUPLOAD_DEVICE} is paired and in reach. Unlock it, put it on the Mac's Wi-Fi, and pair it in Xcode under Window › Devices and Simulators." >&2
+  exit 1
+fi
+if [[ "$phones" == *$'\n'* ]]; then
+  echo "More than one iPhone is in reach. Set PUPLOAD_DEVICE to the name or UDID of the one to use:" >&2
+  cut -f2 <<<"$phones" >&2
+  exit 1
+fi
+udid="$(cut -f1 <<<"$phones")"
+name="$(cut -f2 <<<"$phones")"
+
+echo "Building Pupload for $name"
+xcodebuild build \
+  -project Pupload.xcodeproj \
+  -scheme Pupload \
+  -configuration Debug \
+  -destination "id=$udid" \
+  -derivedDataPath build/DerivedData \
+  -allowProvisioningUpdates \
+  -quiet \
+  "${signing_settings[@]}"
+
+app=build/DerivedData/Build/Products/Debug-iphoneos/Pupload.app
+bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+
+echo "Installing on $name"
+xcrun devicectl device install app --quiet --device "$udid" "$app"
+
+echo "Opening Pupload on $name"
+xcrun devicectl device process launch --quiet --device "$udid" --terminate-existing "$bundle_id"
