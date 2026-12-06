@@ -4,7 +4,7 @@ import SwiftUI
 struct PuploadApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            SetupView()
         }
     }
 }
