@@ -16,7 +16,8 @@ struct CameraAppPicture: View {
 
     var body: some View {
         ZStack { desk; scene }
-        .frame(maxWidth: .infinity, minHeight: 150, maxHeight: 150)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 150, maxHeight: 150)
+        .overlay(alignment: .topLeading) { tag.padding(10) }
         .clipShape(.rect(cornerRadius: 18))
         .environment(\.colorScheme, .dark)
         .dynamicTypeSize(.large)
@@ -41,10 +42,9 @@ struct CameraAppPicture: View {
     }
 
     private var scene: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack {
             laptop.position(x: 188, y: 66)
             chip.position(x: 252, y: 127)
-            tag.padding(10)
         }
         .frame(width: 376, height: 150)
     }
