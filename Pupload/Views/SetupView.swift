@@ -1,7 +1,5 @@
 import SwiftUI
 
-private let pageBackground = Color(light: 0xF2F2F4, dark: 0x1C1C1F)
-
 struct SetupView: View {
     @State private var address = ""
     private let deviceName = DeviceModel.defaultName
@@ -36,9 +34,9 @@ struct SetupView: View {
             .padding(.top, 22)
             .padding(.bottom, 10)
             .readableColumn()
-            .background(LinearGradient(stops: [.init(color: pageBackground.opacity(0), location: 0), .init(color: pageBackground, location: 0.3)], startPoint: .top, endPoint: .bottom))
+            .background(LinearGradient(stops: [.init(color: Color.surfacePage.opacity(0), location: 0), .init(color: Color.surfacePage, location: 0.3)], startPoint: .top, endPoint: .bottom))
         }
-        .background(pageBackground)
+        .background(Color.surfacePage)
     }
 
     private var hero: some View {
@@ -62,7 +60,7 @@ struct SetupView: View {
 
 private extension View {
     func readableColumn() -> some View {
-        frame(maxWidth: 520).frame(maxWidth: .infinity)
+        frame(maxWidth: 552).frame(maxWidth: .infinity)
     }
 }
 

@@ -8,8 +8,8 @@ struct ServerCard: View {
         StepCard(step: 1, title: "Server", status: .open) {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Address").font(.footnote.weight(.medium)).foregroundStyle(Color.textSecondary)
-                    TextField("Address", text: $address, prompt: Text("pi.local:7875"))
+                    Text("Address").font(.footnote.weight(.medium)).foregroundStyle(Color.textSecondary).accessibilityHidden(true)
+                    TextField("Address", text: $address, prompt: Text("pi.local:7875").foregroundStyle(Color.textMuted))
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
