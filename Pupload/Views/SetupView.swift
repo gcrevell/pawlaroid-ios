@@ -37,6 +37,10 @@ struct SetupView: View {
             guard model.serverProblem != nil else { return }
             withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: ServerCard.problemID) }
         }
+        .onChange(of: model.signInProblem) {
+            guard model.signInProblem != nil else { return }
+            withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: AccountCard.problemID) }
+        }
         .safeAreaInset(edge: .bottom) {
             Button { Task { if model.step == .account { await model.signIn() } else { await model.checkServer() } } } label: {
                 buttonLabel.font(.headline).frame(maxWidth: .infinity)
