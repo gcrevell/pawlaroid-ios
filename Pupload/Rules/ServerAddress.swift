@@ -22,8 +22,9 @@ struct ServerAddress: Equatable, Sendable {
         let (typedScheme, rest) = Self.splitScheme(trimmed)
         if let typedScheme, typedScheme != "http", typedScheme != "https" { throw .unsupportedScheme }
 
-        guard let parts = URLComponents(string: "//" + rest), let encodedHost = parts.percentEncodedHost,
-              Self.isPlainHost(encodedHost) else { throw .invalid }
+        let authority = rest.prefix { !"/?#".contains($0) }
+        guard authority.allSatisfy(\.isASCII), let parts = URLComponents(string: "//" + rest),
+              let encodedHost = parts.encodedHost, Self.isPlainHost(encodedHost) else { throw .invalid }
         guard parts.user == nil, parts.password == nil else { throw .userInfo }
         guard parts.query == nil else { throw .query }
         guard parts.fragment == nil else { throw .fragment }

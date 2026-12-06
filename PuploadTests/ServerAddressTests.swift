@@ -86,6 +86,14 @@ struct ServerAddressTests {
         #expect(try origin("http://192.168.1.20:7875") == "http://192.168.1.20:7875")
     }
 
+    @Test("A punycode host is kept as typed, in lowercase", arguments: [
+        ("xn--bcher-kva.example", "https://xn--bcher-kva.example"),
+        ("https://XN--BCHER-KVA.example:8443/", "https://xn--bcher-kva.example:8443"),
+    ])
+    func punycodeHost(typed: String, expected: String) throws {
+        #expect(try origin(typed) == expected)
+    }
+
     @Test("An IPv6 address keeps its brackets and port")
     func ipv6() throws {
         #expect(try origin("[fd12::1]:7875") == "http://[fd12::1]:7875")
@@ -143,7 +151,7 @@ struct ServerAddressTests {
 
     @Test("An address with a bad host or port is refused", arguments: [
         "http://", "https:///x", "pi.local:abc", "pi.local:0", "pi.local:65536", "pi.local:99999999999999999999", "pi .local", "fd00::1:7875",
-        "evil.com%2F.local", "pi.local%40evil.com", "pi.local%23x", "[fe80::1%25en0]:7875", "héllo.local", "pi_1.local",
+        "evil.com%2F.local", "pi.local%40evil.com", "pi.local%23x", "[fe80::1%25en0]:7875", "héllo.local", "bücher.example:8443", "pi_1.local",
     ])
     func invalidRefused(typed: String) {
         #expect(refusal(typed) == .invalid)
