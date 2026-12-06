@@ -3,6 +3,7 @@ import SwiftUI
 struct ConfirmPairingView: View {
     let server: AppModel.CheckedServer
     let answer: SignInAnswer
+    let saveFailed: Bool
     let backUp: () -> Void
     let decline: () -> Void
 
@@ -21,6 +22,10 @@ struct ConfirmPairingView: View {
                 question.padding(.top, 20)
                 summary.padding(.top, 24)
                 note.padding(.top, 16)
+                if saveFailed {
+                    Callout(.error, title: "Couldn't save the sign-in", message: "Pupload couldn't save it on this \(deviceName). Try Back up again.")
+                        .padding(.top, 16)
+                }
                 if !pinsActions { actions.padding(.top, 28) }
             }
             .frame(maxWidth: isWide ? 460 : .infinity)
@@ -108,16 +113,18 @@ struct ConfirmPairingView: View {
 }
 
 private extension ConfirmPairingView {
-    static func sample(_ origin: String = "http://192.168.1.20:7875", device: String = "Work iPhone") -> ConfirmPairingView {
+    static func sample(_ origin: String = "http://192.168.1.20:7875", device: String = "Work iPhone", saveFailed: Bool = false) -> ConfirmPairingView {
         ConfirmPairingView(
             server: .init(address: try! ServerAddress(origin), info: ServerInfo(version: "2026.11.3", setupNeeded: false)),
             answer: SignInAnswer(
                 user: User(id: 1, username: "alex", isAdmin: true, createdAt: "2026-11-01T09:00:00.000Z"),
                 token: "token", device: .init(id: 7, name: device)),
-            backUp: {}, decline: {})
+            saveFailed: saveFailed, backUp: {}, decline: {})
     }
 }
 
 #Preview { ConfirmPairingView.sample() }
 
 #Preview("Long host") { ConfirmPairingView.sample("https://a-very-long-subdomain-name.pupload.example.com") }
+
+#Preview("Save failed") { ConfirmPairingView.sample(saveFailed: true) }

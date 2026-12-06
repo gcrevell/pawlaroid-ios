@@ -84,6 +84,7 @@ private final class FakeSessionStore: SessionStore, Sendable {
 
     private let answer: Result<SavedSession?, any Error>
     private let recorded = Mutex(Calls())
+    let failsToSave = Mutex(false)
 
     init(_ answer: Result<SavedSession?, any Error> = .success(nil)) {
         self.answer = answer
@@ -97,6 +98,7 @@ private final class FakeSessionStore: SessionStore, Sendable {
     }
 
     func save(_ session: SavedSession) throws {
+        if failsToSave.withLock({ $0 }) { throw KeychainError(call: "SecItemAdd", status: -34018) }
         recorded.withLock { $0.saves.append(session) }
     }
 
@@ -671,5 +673,135 @@ struct AppModelTests {
         await AppModel(sessionStore: store, makeClient: server.makeClient(for:token:)).signOut()
         #expect(server.calls.clients.isEmpty)
         #expect(store.calls.deletes == 0)
+    }
+
+    private let confirming = AppModel.Phase.confirmPairing(
+        .init(address: try! ServerAddress("192.168.1.20:7875"), info: pupload),
+        SignInAnswer(user: alexAccount, token: "new-token", device: .init(id: 7, name: "Work iPhone")))
+
+    private let newSession = SavedSession(origin: "http://192.168.1.20:7875", token: "new-token", username: "alex", deviceId: 7, deviceName: "Work iPhone")
+
+    @Test("Back up saves the new session once and shows Signed in")
+    func backUpSavesSession() {
+        let store = FakeSessionStore()
+        let model = AppModel(sessionStore: store)
+        model.phase = confirming
+        model.confirm()
+        #expect(store.calls.saves == [newSession])
+        #expect(model.phase == .signedIn(newSession))
+        #expect(!model.saveFailed)
+    }
+
+    @Test("Nothing is saved on Confirm pairing, or after Don't back up", .timeLimit(.minutes(1)))
+    func nothingSavedBeforeBackUp() async {
+        let store = FakeSessionStore()
+        let model = AppModel(sessionStore: store, makeClient: FakeServer().makeClient(for:token:))
+        model.phase = confirming
+        #expect(store.calls.saves.isEmpty)
+        await model.decline()
+        #expect(store.calls.saves.isEmpty)
+        #expect(store.calls.deletes == 0)
+    }
+
+    @Test("Don't back up signs the new token out on a client for the server, and goes back to Welcome", .timeLimit(.minutes(1)))
+    func declineSignsOutAndGoesToWelcome() async {
+        let server = FakeServer()
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        model.address = "192.168.1.20:7875"
+        await model.checkServer()
+        let clientsBefore = server.calls.clients.count
+        model.phase = confirming
+        await model.decline()
+        #expect(Array(server.calls.clients.dropFirst(clientsBefore)) == [.init(origin: URL(string: "http://192.168.1.20:7875")!, token: "new-token")])
+        #expect(server.calls.signOut == 1)
+        #expect(model.phase == .setup)
+        #expect(model.address == "")
+        #expect(model.checkedServer == nil)
+        #expect(model.step == .server)
+    }
+
+    @Test("Don't back up goes back to Welcome even when the sign-out call fails", .timeLimit(.minutes(1)))
+    func declineWithFailedCall() async {
+        let server = FakeServer()
+        server.answers.signOut = .failure(APIError.unreachable)
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        model.phase = confirming
+        await model.decline()
+        #expect(server.calls.signOut == 1)
+        #expect(model.phase == .setup)
+        #expect(model.address == "")
+    }
+
+    @Test("A failed save stays on Confirm pairing, and a second Back up that works shows Signed in")
+    func failedSaveThenRetry() {
+        let store = FakeSessionStore()
+        store.failsToSave.withLock { $0 = true }
+        let model = AppModel(sessionStore: store)
+        model.phase = confirming
+        model.confirm()
+        #expect(model.phase == confirming)
+        #expect(model.saveFailed)
+        #expect(store.calls.saves.isEmpty)
+
+        store.failsToSave.withLock { $0 = false }
+        model.confirm()
+        #expect(model.phase == .signedIn(newSession))
+        #expect(!model.saveFailed)
+        #expect(store.calls.saves == [newSession])
+    }
+
+    @Test("A failed save isn't shown on the next Confirm pairing")
+    func saveFailedClearsWithNextSignIn() throws {
+        let store = FakeSessionStore()
+        store.failsToSave.withLock { $0 = true }
+        let model = AppModel(sessionStore: store)
+        model.phase = confirming
+        model.confirm()
+        #expect(model.saveFailed)
+
+        let answer = SignInAnswer(user: alexAccount, token: "other-token", device: .init(id: 8, name: "Work iPhone"))
+        model.phase = .confirmPairing(.init(address: try ServerAddress("pi.local:7875"), info: pupload), answer)
+        #expect(!model.saveFailed)
+    }
+
+    @Test("Don't back up after a failed save leaves no failure behind", .timeLimit(.minutes(1)))
+    func declineAfterFailedSave() async {
+        let store = FakeSessionStore()
+        store.failsToSave.withLock { $0 = true }
+        let model = AppModel(sessionStore: store, makeClient: FakeServer().makeClient(for:token:))
+        model.phase = confirming
+        model.confirm()
+        await model.decline()
+        #expect(model.phase == .setup)
+        #expect(!model.saveFailed)
+    }
+
+    @Test("Back up and Don't back up do nothing off Confirm pairing", .timeLimit(.minutes(1)), arguments: [
+        AppModel.Phase.setup, .signedIn(alex),
+    ])
+    func confirmAndDeclineOnlyOnConfirmPairing(phase: AppModel.Phase) async {
+        let store = FakeSessionStore()
+        let server = FakeServer()
+        let model = AppModel(sessionStore: store, makeClient: server.makeClient(for:token:))
+        model.phase = phase
+        model.confirm()
+        await model.decline()
+        #expect(model.phase == phase)
+        #expect(store.calls.saves.isEmpty)
+        #expect(store.calls.deletes == 0)
+        #expect(server.calls == .init())
+    }
+
+    @Test("Don't back up shows Welcome before the sign-out call goes out", .timeLimit(.minutes(1)))
+    func declineLeavesFirst() async {
+        let server = FakeServer()
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        model.phase = confirming
+        server.answers.duringSignOut = {
+            #expect(model.phase == .setup)
+            #expect(model.address.isEmpty)
+        }
+        await model.decline()
+        #expect(server.calls.signOut == 1)
     }
 }
