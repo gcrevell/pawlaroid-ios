@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Runs Pupload on your iPhone. On main, first asks whether to do that or upload it to TestFlight.
+# Usage: scripts/build [phone|testflight]
+set -euo pipefail
+
+scripts="$(dirname "$0")"
+target="${1:-}"
+
+phone_choice="Run on my iPhone"
+testflight_choice="Upload to TestFlight"
+
+if [[ -z "$target" && "$(git branch --show-current)" == main ]]; then
+  if [[ -t 0 ]]; then
+    PS3="Build for: "
+    select choice in "$phone_choice" "$testflight_choice"; do
+      [[ -n "$choice" ]] && break
+    done
+  else
+    choice="$(osascript -e "choose from list {\"$phone_choice\", \"$testflight_choice\"} with prompt \"Build Pupload for:\" default items {\"$phone_choice\"}")"
+  fi
+  case "${choice:-}" in
+    "$phone_choice") target=phone ;;
+    "$testflight_choice") target=testflight ;;
+    *) echo "Canceled." >&2; exit 1 ;;
+  esac
+fi
+
+case "${target:-phone}" in
+  phone) exec "$scripts/run-on-phone" ;;
+  testflight) exec "$scripts/testflight" ;;
+  *) echo "scripts/build takes phone or testflight, not $target." >&2; exit 1 ;;
+esac

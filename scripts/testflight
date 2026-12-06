@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Archives Pupload and uploads it to App Store Connect for TestFlight.
+# Usage: [DEVELOPMENT_TEAM=<team ID>] [PUPLOAD_BUNDLE_ID=<bundle ID>] scripts/testflight
+set -euo pipefail
+
+source "$(dirname "$0")/signing.sh"
+cd "$(git rev-parse --show-toplevel)"
+
+git fetch --quiet --tags origin
+version_tag="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null)" || {
+  echo "No version tag at or before this commit. The Version workflow tags every push to main as vYYYY.M.N, so build from main or a branch off it." >&2
+  exit 1
+}
+version="${version_tag#v}"
+build_number="$(date -u +%Y%m%d.%H%M)"
+archive=build/Pupload.xcarchive
+export_options=build/ExportOptions.plist
+
+rm -rf "$archive" build/export
+mkdir -p build
+cp ExportOptions.plist "$export_options"
+plutil -insert teamID -string "$DEVELOPMENT_TEAM" "$export_options"
+
+echo "Archiving version $version (from $version_tag), build $build_number"
+xcodebuild archive \
+  -project Pupload.xcodeproj \
+  -scheme Pupload \
+  -configuration Release \
+  -destination 'generic/platform=iOS' \
+  -archivePath "$archive" \
+  -allowProvisioningUpdates \
+  "${signing_settings[@]}" \
+  MARKETING_VERSION="$version" \
+  CURRENT_PROJECT_VERSION="$build_number"
+
+echo "Uploading version $version, build $build_number to App Store Connect"
+xcodebuild -exportArchive \
+  -archivePath "$archive" \
+  -exportOptionsPlist "$export_options" \
+  -exportPath build/export \
+  -allowProvisioningUpdates
+
+echo "Uploaded version $version, build $build_number. It shows up in App Store Connect under TestFlight once processing finishes."
