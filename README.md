@@ -17,6 +17,14 @@ The iPhone and iPad app for [Pupload](https://github.com/gcrevell/pupload-server
 3. Connect your iPhone with a cable, or pair it over Wi-Fi in **Window › Devices and Simulators**, and select it as the run destination.
 4. Press **⌘R**. The first time, iOS asks you to turn on **Developer Mode** (Settings › Privacy & Security › Developer Mode) and restart.
 
+Once your iPhone is paired, you can build, install and open the app from the command line, over Wi-Fi or a cable:
+
+```sh
+scripts/run-on-phone
+```
+
+It finds the paired iPhone that's in reach, and the team signed in to Xcode. If it finds more than one of either, set `PUPLOAD_DEVICE` to the phone's name or UDID, or `DEVELOPMENT_TEAM` to your team ID. Set `PUPLOAD_BUNDLE_ID` to use a bundle ID other than `com.pupload.Pupload`. The phone has to be unlocked for the app to open.
+
 ## Build and test a change
 
 Build for the simulator from the command line:
