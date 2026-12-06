@@ -28,6 +28,38 @@ private final class FakeServer: ServerAPI, Sendable {
     }
 }
 
+private final class FakeSessionStore: SessionStore, Sendable {
+    struct Calls: Equatable {
+        var reads = 0
+        var saves: [SavedSession] = []
+        var deletes = 0
+    }
+
+    private let answer: Result<SavedSession?, any Error>
+    private let recorded = Mutex(Calls())
+
+    init(_ answer: Result<SavedSession?, any Error> = .success(nil)) {
+        self.answer = answer
+    }
+
+    var calls: Calls { recorded.withLock { $0 } }
+
+    func read() throws -> SavedSession? {
+        recorded.withLock { $0.reads += 1 }
+        return try answer.get()
+    }
+
+    func save(_ session: SavedSession) throws {
+        recorded.withLock { $0.saves.append(session) }
+    }
+
+    func delete() throws {
+        recorded.withLock { $0.deletes += 1 }
+    }
+}
+
+private let alex = SavedSession(origin: "http://192.168.1.20:7875", token: "token", username: "alex", deviceId: 7, deviceName: "Work iPhone")
+
 private final class WaitingServer: ServerAPI, Sendable {
     let infoWasCalled: AsyncStream<Void>
     private let signal: AsyncStream<Void>.Continuation
@@ -83,9 +115,39 @@ private final class AnswerSequence: ServerAPI, Sendable {
 @MainActor
 struct AppModelTests {
     private func model(using server: FakeServer, typing address: String = "192.168.1.20:7875") -> AppModel {
-        let model = AppModel(makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
         model.address = address
         return model
+    }
+
+    @Test("Launching with nothing saved shows Setup at Welcome, and reads the store once")
+    func launchWithNoSession() {
+        let store = FakeSessionStore()
+        let model = AppModel(sessionStore: store)
+        #expect(model.phase == .setup)
+        #expect(model.step == .server)
+        #expect(model.address.isEmpty)
+        #expect(store.calls == .init(reads: 1))
+    }
+
+    @Test("Launching with a saved session shows Signed in at once, with no client made")
+    func launchWithSession() {
+        let store = FakeSessionStore(.success(alex))
+        let server = FakeServer()
+        let model = AppModel(sessionStore: store, makeClient: server.makeClient(for:))
+        #expect(model.phase == .signedIn(alex))
+        #expect(store.calls == .init(reads: 1))
+        #expect(server.origins.isEmpty)
+    }
+
+    @Test("A read that fails shows Setup at Welcome")
+    func launchWithFailedRead() {
+        let store = FakeSessionStore(.failure(KeychainError(call: "SecItemCopyMatching", status: -25308)))
+        let model = AppModel(sessionStore: store)
+        #expect(model.phase == .setup)
+        #expect(model.step == .server)
+        #expect(model.address.isEmpty)
+        #expect(store.calls.reads == 1)
     }
 
     @Test("The typed address reaches the client as its origin, and info is asked once")
@@ -196,7 +258,7 @@ struct AppModelTests {
     @Test("A new check clears the old problem")
     func newCheckClearsProblem() async {
         let server = AnswerSequence([.failure(APIError.unreachable), .success(pupload)])
-        let model = AppModel { _ in server }
+        let model = AppModel(sessionStore: FakeSessionStore()) { _ in server }
         model.address = "192.168.1.20:7875"
         await model.checkServer()
         #expect(model.serverProblem == .unreachable(isLocal: true))
@@ -208,7 +270,7 @@ struct AppModelTests {
     @Test("A failure that arrives after the field changed shows no problem", .timeLimit(.minutes(1)))
     func failureAfterFieldChanged() async {
         let server = WaitingServer()
-        let model = AppModel(makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
         model.address = "192.168.1.20:7875"
         var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
 
@@ -260,7 +322,7 @@ struct AppModelTests {
         ("192.168.1", "https://192.168.1", false, "Pupload will use https://192.168.1"),
     ] as [(String, String?, Bool, String)])
     func helpLine(typed: String, origin: String?, isLocal: Bool, text: String) {
-        let model = AppModel()
+        let model = AppModel(sessionStore: FakeSessionStore())
         model.address = typed
         #expect(model.addressHelp == AppModel.AddressHelp(origin: origin, isLocal: isLocal))
         #expect(model.addressHelp.text == text)
@@ -269,7 +331,7 @@ struct AppModelTests {
     @Test("A second check while the first is waiting does nothing", .timeLimit(.minutes(1)))
     func secondCheckWhileWaiting() async {
         let server = WaitingServer()
-        let model = AppModel(makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
         model.address = "192.168.1.20:7875"
         var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
 
@@ -290,7 +352,7 @@ struct AppModelTests {
     @Test("An answer that arrives after the field changed is dropped", .timeLimit(.minutes(1)))
     func answerAfterFieldChanged() async {
         let server = WaitingServer()
-        let model = AppModel(makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
         model.address = "192.168.1.20:7875"
         var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
 
