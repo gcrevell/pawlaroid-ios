@@ -2,6 +2,8 @@ import Foundation
 
 protocol ServerAPI: Sendable {
     func info() async throws -> ServerInfo
+    func me() async throws -> User
+    func signOut() async throws
 }
 
 struct APIClient: ServerAPI {

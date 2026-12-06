@@ -92,9 +92,12 @@ final class AppModel {
     private(set) var serverProblem: ServerProblem?
 
     let sessionStore: any SessionStore
-    private let makeClient: @Sendable (URL) -> any ServerAPI
+    private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
 
-    init(sessionStore: any SessionStore, makeClient: @escaping @Sendable (URL) -> any ServerAPI = { APIClient(origin: $0) }) {
+    init(
+        sessionStore: any SessionStore,
+        makeClient: @escaping @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI = { APIClient(origin: $0, token: $1) }
+    ) {
         self.sessionStore = sessionStore
         self.makeClient = makeClient
         phase = (try? sessionStore.read()).map(Phase.signedIn) ?? .setup
@@ -131,7 +134,7 @@ final class AppModel {
         defer { isChecking = false }
         let info: ServerInfo
         do {
-            info = try await makeClient(origin).info()
+            info = try await makeClient(origin, nil).info()
         } catch {
             guard typed == address else { return }
             switch error {

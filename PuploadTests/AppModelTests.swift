@@ -4,27 +4,68 @@ import Testing
 @testable import Pupload
 
 private let pupload = ServerInfo(version: "2026.11.3", setupNeeded: false)
+private let alexAccount = User(id: 1, username: "alex", isAdmin: true, createdAt: "2026-11-01T09:00:00.000Z")
 
 private final class FakeServer: ServerAPI, Sendable {
-    let answer: Result<ServerInfo, any Error>
-    private let asked = Mutex<[URL]>([])
-    private let infoCalls = Mutex(0)
-
-    init(_ answer: Result<ServerInfo, any Error> = .success(pupload)) {
-        self.answer = answer
+    struct Answers {
+        var info: Result<ServerInfo, any Error> = .success(pupload)
+        var me: Result<User, any Error> = .success(alexAccount)
+        var signOut: Result<Void, any Error> = .success(())
     }
 
-    var origins: [URL] { asked.withLock { $0 } }
-    var infoCallCount: Int { infoCalls.withLock { $0 } }
+    struct Client: Equatable {
+        let origin: URL
+        let token: String?
+    }
 
-    func makeClient(for origin: URL) -> any ServerAPI {
-        asked.withLock { $0.append(origin) }
+    struct Calls: Equatable {
+        var clients: [Client] = []
+        var info = 0
+        var me = 0
+        var signOut = 0
+    }
+
+    private let state: Mutex<(answers: Answers, calls: Calls)>
+
+    init(_ info: Result<ServerInfo, any Error> = .success(pupload)) {
+        state = Mutex((Answers(info: info), Calls()))
+    }
+
+    var answers: Answers {
+        get { state.withLock { $0.answers } }
+        set { state.withLock { $0.answers = newValue } }
+    }
+
+    var calls: Calls { state.withLock { $0.calls } }
+
+    func makeClient(for origin: URL, token: String?) -> any ServerAPI {
+        state.withLock { $0.calls.clients.append(Client(origin: origin, token: token)) }
         return self
     }
 
     func info() async throws -> ServerInfo {
-        infoCalls.withLock { $0 += 1 }
-        return try answer.get()
+        try state.withLock { $0.calls.info += 1; return $0.answers.info }.get()
+    }
+
+    func me() async throws -> User {
+        try state.withLock { $0.calls.me += 1; return $0.answers.me }.get()
+    }
+
+    func signOut() async throws {
+        try state.withLock { $0.calls.signOut += 1; return $0.answers.signOut }.get()
+    }
+}
+
+private protocol InfoOnlyServer: ServerAPI {}
+
+extension InfoOnlyServer {
+    func me() async throws -> User {
+        Issue.record("\(Self.self) answers only info()")
+        throw CancellationError()
+    }
+
+    func signOut() async throws {
+        Issue.record("\(Self.self) answers only info()")
     }
 }
 
@@ -60,7 +101,7 @@ private final class FakeSessionStore: SessionStore, Sendable {
 
 private let alex = SavedSession(origin: "http://192.168.1.20:7875", token: "token", username: "alex", deviceId: 7, deviceName: "Work iPhone")
 
-private final class WaitingServer: ServerAPI, Sendable {
+private final class WaitingServer: InfoOnlyServer, Sendable {
     let infoWasCalled: AsyncStream<Void>
     private let signal: AsyncStream<Void>.Continuation
     private let asked = Mutex<[URL]>([])
@@ -72,7 +113,7 @@ private final class WaitingServer: ServerAPI, Sendable {
 
     var origins: [URL] { asked.withLock { $0 } }
 
-    func makeClient(for origin: URL) -> any ServerAPI {
+    func makeClient(for origin: URL, token: String?) -> any ServerAPI {
         asked.withLock { $0.append(origin) }
         return self
     }
@@ -100,7 +141,7 @@ private final class WaitingServer: ServerAPI, Sendable {
     }
 }
 
-private final class AnswerSequence: ServerAPI, Sendable {
+private final class AnswerSequence: InfoOnlyServer, Sendable {
     private let answers: Mutex<[Result<ServerInfo, any Error>]>
 
     init(_ answers: [Result<ServerInfo, any Error>]) {
@@ -115,7 +156,7 @@ private final class AnswerSequence: ServerAPI, Sendable {
 @MainActor
 struct AppModelTests {
     private func model(using server: FakeServer, typing address: String = "192.168.1.20:7875") -> AppModel {
-        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
         model.address = address
         return model
     }
@@ -134,10 +175,10 @@ struct AppModelTests {
     func launchWithSession() {
         let store = FakeSessionStore(.success(alex))
         let server = FakeServer()
-        let model = AppModel(sessionStore: store, makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: store, makeClient: server.makeClient(for:token:))
         #expect(model.phase == .signedIn(alex))
         #expect(store.calls == .init(reads: 1))
-        #expect(server.origins.isEmpty)
+        #expect(server.calls.clients.isEmpty)
     }
 
     @Test("A read that fails shows Setup at Welcome")
@@ -154,8 +195,8 @@ struct AppModelTests {
     func typedAddressBecomesOrigin() async {
         let server = FakeServer()
         await model(using: server).checkServer()
-        #expect(server.origins == [URL(string: "http://192.168.1.20:7875")])
-        #expect(server.infoCallCount == 1)
+        #expect(server.calls.clients == [.init(origin: URL(string: "http://192.168.1.20:7875")!, token: nil)])
+        #expect(server.calls.info == 1)
     }
 
     @Test("A Pupload's answer marks card 1 done with the address and version, and opens card 2")
@@ -193,8 +234,8 @@ struct AppModelTests {
         #expect(model.step == .server)
         #expect(model.checkedServer == nil)
         #expect(!model.isChecking)
-        #expect(server.origins.count == clientsMade)
-        #expect(server.infoCallCount == clientsMade)
+        #expect(server.calls.clients.count == clientsMade)
+        #expect(server.calls.info == clientsMade)
         #expect(model.serverProblem == problem)
     }
 
@@ -258,7 +299,7 @@ struct AppModelTests {
     @Test("A new check clears the old problem")
     func newCheckClearsProblem() async {
         let server = AnswerSequence([.failure(APIError.unreachable), .success(pupload)])
-        let model = AppModel(sessionStore: FakeSessionStore()) { _ in server }
+        let model = AppModel(sessionStore: FakeSessionStore()) { _, _ in server }
         model.address = "192.168.1.20:7875"
         await model.checkServer()
         #expect(model.serverProblem == .unreachable(isLocal: true))
@@ -270,7 +311,7 @@ struct AppModelTests {
     @Test("A failure that arrives after the field changed shows no problem", .timeLimit(.minutes(1)))
     func failureAfterFieldChanged() async {
         let server = WaitingServer()
-        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
         model.address = "192.168.1.20:7875"
         var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
 
@@ -331,7 +372,7 @@ struct AppModelTests {
     @Test("A second check while the first is waiting does nothing", .timeLimit(.minutes(1)))
     func secondCheckWhileWaiting() async {
         let server = WaitingServer()
-        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
         model.address = "192.168.1.20:7875"
         var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
 
@@ -352,7 +393,7 @@ struct AppModelTests {
     @Test("An answer that arrives after the field changed is dropped", .timeLimit(.minutes(1)))
     func answerAfterFieldChanged() async {
         let server = WaitingServer()
-        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:))
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
         model.address = "192.168.1.20:7875"
         var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
 
