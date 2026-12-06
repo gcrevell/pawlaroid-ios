@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ServerCard: View {
+    static let problemID = "server-problem"
+
     @Environment(AppModel.self) private var model
     @FocusState private var isFocused: Bool
 
@@ -25,6 +27,7 @@ struct ServerCard: View {
                 if let problem = model.serverProblem {
                     Callout(.error, title: problem.title, message: problem.message, systemImage: problem.systemImage)
                         .padding(.top, 2)
+                        .id(Self.problemID)
                 } else {
                     AddressHelpLine(help: model.addressHelp)
                 }

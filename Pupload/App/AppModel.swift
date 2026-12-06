@@ -85,7 +85,7 @@ final class AppModel {
 
     var phase = Phase.setup
     var address = "" {
-        didSet { serverProblem = nil }
+        didSet { if address != oldValue { serverProblem = nil } }
     }
     private(set) var isChecking = false
     private(set) var checkedServer: CheckedServer?

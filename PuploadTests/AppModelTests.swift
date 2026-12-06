@@ -185,6 +185,14 @@ struct AppModelTests {
         #expect(model.serverProblem == nil)
     }
 
+    @Test("Setting the address to the text already there keeps the problem")
+    func unchangedAddressKeepsProblem() async {
+        let model = model(using: FakeServer(.failure(APIError.unreachable)))
+        await model.checkServer()
+        model.address = "192.168.1.20:7875"
+        #expect(model.serverProblem == .unreachable(isLocal: true))
+    }
+
     @Test("A new check clears the old problem")
     func newCheckClearsProblem() async {
         let server = AnswerSequence([.failure(APIError.unreachable), .success(pupload)])
