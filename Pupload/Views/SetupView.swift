@@ -15,15 +15,20 @@ struct SetupView: View {
                 Hero(subtitle: "Connect this \(deviceName) to your Pupload server to back up its photos.")
                 VStack(spacing: 12) {
                     ServerCard()
-                    AccountCard(username: $usernameFocused, password: $passwordFocused, deviceName: $deviceNameFocused)
+                    AccountCard(
+                        usernameFocused: $usernameFocused, passwordFocused: $passwordFocused,
+                        deviceNameFocused: $deviceNameFocused
+                    )
                     DeviceCard(defaultName: deviceName, isFocused: $deviceNameFocused)
                 }
-                .stepCardAnimation(value: model.step.rawValue)
                 .padding(.horizontal, 16)
-                Callout(.tip, message: "Have Pupload's Devices page open? Point the Camera app at its QR code and Pupload fills all of this in.", announces: false)
-                    .padding(.top, 18)
-                    .padding(.horizontal, 32)
+                if model.step == .server {
+                    Callout(.tip, message: "Have Pupload's Devices page open? Point the Camera app at its QR code and Pupload fills all of this in.", announces: false)
+                        .padding(.top, 18)
+                        .padding(.horizontal, 32)
+                }
             }
+            .stepCardAnimation(value: model.step.rawValue)
             .readableColumn()
         }
         .scrollBounceBehavior(.basedOnSize)

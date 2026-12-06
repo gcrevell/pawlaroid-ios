@@ -2,9 +2,9 @@ import SwiftUI
 
 struct AccountCard: View {
     @Environment(AppModel.self) private var model
-    var username: FocusState<Bool>.Binding
-    var password: FocusState<Bool>.Binding
-    var deviceName: FocusState<Bool>.Binding
+    var usernameFocused: FocusState<Bool>.Binding
+    var passwordFocused: FocusState<Bool>.Binding
+    var deviceNameFocused: FocusState<Bool>.Binding
 
     var body: some View {
         let isOpen = model.step == .account
@@ -16,19 +16,19 @@ struct AccountCard: View {
     private var fields: some View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 8) {
-            FormField("Username", isFocused: username) {
+            FormField("Username", isFocused: usernameFocused) {
                 TextField("", text: $model.username)
                     .textContentType(.username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.next)
-                    .onSubmit { password.wrappedValue = true }
+                    .onSubmit { passwordFocused.wrappedValue = true }
             }
-            FormField("Password", isFocused: password) {
+            FormField("Password", isFocused: passwordFocused) {
                 SecureField("", text: $model.password)
                     .textContentType(.password)
                     .submitLabel(.next)
-                    .onSubmit { deviceName.wrappedValue = true }
+                    .onSubmit { deviceNameFocused.wrappedValue = true }
             }
         }
     }

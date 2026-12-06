@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// One of Setup's numbered cards. It shows its `content` only while open, reached or warning, and Change
-/// only when given a `change` action. A warning card is drawn like an open one, with Change where the
-/// aside goes. A reached card is an open one for a step that waits while an earlier step is the current
-/// one, so its badge is the plain accent one. Put `.stepCardAnimation(value:)` on the stack holding the cards, so the
-/// ones below a card that collapses move with it.
+/// One of Setup's numbered cards. It shows its `content` only while open, reached or warning, and
+/// Change only when given a `change` action. A warning card is drawn like an open one, with Change
+/// where the aside goes. A reached card is drawn like an open one with the plain accent badge, for a
+/// step filled in along with the current one. Put `.stepCardAnimation(value:)` on the stack holding
+/// the cards, so the ones below a card that collapses move with it.
 struct StepCard<Content: View>: View {
     enum Status {
         case dimmed, open, reached, warning, done
@@ -150,6 +150,9 @@ private let address = Text("\(Text("192.168.1.20:7875").monospaced()) · Pupload
             Text("Username").foregroundStyle(Color.textSecondary).padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.primary.opacity(0.08), in: .rect(cornerRadius: 14))
+        }
+        StepCard(step: 3, title: "This iPhone", status: .reached) {
+            Text("How this iPhone appears on the Devices page.").font(.footnote).foregroundStyle(Color.textMuted)
         }
         StepCard(step: 3, title: "This iPhone", aside: "Its name", status: .dimmed) {}
     }
