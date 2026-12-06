@@ -1010,6 +1010,7 @@ struct AppModelTests {
         #expect(model.step == .account)
         #expect(store.calls.saves.isEmpty)
         #expect(store.calls.deletes == 0)
+        #expect(server.calls.signOut == 0)
         #expect(!model.isSigningIn)
     }
 
