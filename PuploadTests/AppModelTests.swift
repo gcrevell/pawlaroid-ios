@@ -114,20 +114,21 @@ struct AppModelTests {
     }
 
     @Test("The help line follows what's typed", arguments: [
-        ("", "The address you open Pupload at in a browser."),
-        ("   ", "The address you open Pupload at in a browser."),
-        ("http://pi.lan", "The address you open Pupload at in a browser."),
-        ("192.168.1.20:7875", "A local address, so Pupload will use http://192.168.1.20:7875"),
-        ("pi.local:7875", "A local address, so Pupload will use http://pi.local:7875"),
-        ("http://192.168.1.20:7875", "A local address, so Pupload will use http://192.168.1.20:7875"),
-        ("https://192.168.1.20:7875", "Pupload will use https://192.168.1.20:7875"),
-        ("pupload.example.com", "Pupload will use https://pupload.example.com"),
-        ("192.168.1", "Pupload will use https://192.168.1"),
-    ])
-    func helpLine(typed: String, help: String) {
+        ("", nil, false, "The address you open Pupload at in a browser."),
+        ("   ", nil, false, "The address you open Pupload at in a browser."),
+        ("http://pi.lan", nil, false, "The address you open Pupload at in a browser."),
+        ("192.168.1.20:7875", "http://192.168.1.20:7875", true, "A local address, so Pupload will use http://192.168.1.20:7875"),
+        ("pi.local:7875", "http://pi.local:7875", true, "A local address, so Pupload will use http://pi.local:7875"),
+        ("http://192.168.1.20:7875", "http://192.168.1.20:7875", true, "A local address, so Pupload will use http://192.168.1.20:7875"),
+        ("https://192.168.1.20:7875", "https://192.168.1.20:7875", false, "Pupload will use https://192.168.1.20:7875"),
+        ("pupload.example.com", "https://pupload.example.com", false, "Pupload will use https://pupload.example.com"),
+        ("192.168.1", "https://192.168.1", false, "Pupload will use https://192.168.1"),
+    ] as [(String, String?, Bool, String)])
+    func helpLine(typed: String, origin: String?, isLocal: Bool, text: String) {
         let model = AppModel()
         model.address = typed
-        #expect(model.addressHelp == help)
+        #expect(model.addressHelp == AppModel.AddressHelp(origin: origin, isLocal: isLocal))
+        #expect(model.addressHelp.text == text)
     }
 
     @Test("A second check while the first is waiting does nothing", .timeLimit(.minutes(1)))
