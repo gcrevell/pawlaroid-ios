@@ -18,7 +18,8 @@ struct PairLink: Equatable, Sendable {
         let items = parts.queryItems ?? []
 
         let serverText = items.first { $0.name == "server" }?.value ?? ""
-        guard serverText.contains("://") || serverText.allSatisfy(\.isWhitespace) else { throw .serverWithoutScheme }
+        let isBlank = serverText.allSatisfy(\.isWhitespace)
+        guard isBlank || serverText.contains("://") else { throw .serverWithoutScheme }
         do {
             server = try ServerAddress(serverText)
         } catch {
@@ -31,7 +32,7 @@ struct PairLink: Equatable, Sendable {
     }
 
     init?(_ text: String) throws(Refusal) {
-        guard let url = URL(string: text) else { return nil }
+        guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         try self.init(url)
     }
 }

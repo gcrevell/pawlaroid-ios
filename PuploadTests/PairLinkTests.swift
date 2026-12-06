@@ -42,6 +42,23 @@ struct PairLinkTests {
         #expect(!link.server.isLocal)
     }
 
+    @Test("Spaces or a newline around the link, and a slash after pair, are allowed", arguments: [
+        "  pupload://pair?server=http%3A%2F%2F192.168.1.20%3A7875&code=7KQ2-M9XD-PL4R\n",
+        "pupload://pair/?server=http%3A%2F%2F192.168.1.20%3A7875&code=7KQ2-M9XD-PL4R",
+    ])
+    func lenientForms(text: String) throws {
+        let link = try #require(try parse(text))
+        #expect(link.server.origin == "http://192.168.1.20:7875")
+        #expect(link.code.value == "7KQ2M9XDPL4R")
+    }
+
+    @Test("The first server and the first code are the ones read")
+    func firstItemWins() throws {
+        let link = try #require(try parse("pupload://pair?server=http%3A%2F%2Fpi.local%3A7875&server=https%3A%2F%2Fpupload.example.com&code=7KQ2-M9XD-PL4R"))
+        #expect(link.server.origin == "http://pi.local:7875")
+        #expect(refusal("pupload://pair?server=http%3A%2F%2Fpi.local%3A7875&code=BAD&code=7KQ2-M9XD-PL4R") == .invalidCode)
+    }
+
     @Test("The scheme and host are read in any case, and the query in any order")
     func caseAndOrder() throws {
         let link = try #require(try parse("PUPLOAD://Pair?code=7kq2m9xdpl4r&server=http%3A%2F%2Fpi.local%3A7875"))
@@ -130,9 +147,12 @@ struct PairLinkTests {
         #expect(refusal(text) == .invalidCode)
     }
 
-    @Test("A code with a percent-encoded & or # can't add to the link")
-    func encodedCodeStaysInCode() {
-        let text = "pupload://pair?server=http%3A%2F%2F192.168.1.20%3A7875&code=A%26server%3Dx%23y%20z"
+    @Test("A code with a percent-encoded & or # can't add to the link", arguments: [
+        "A%26server%3Dx%23y%20z",
+        "7KQ2-M9XD-PL4R%26server%3Dhttps%3A%2F%2Fevil.example.com",
+    ])
+    func encodedCodeStaysInCode(code: String) {
+        let text = "pupload://pair?server=http%3A%2F%2F192.168.1.20%3A7875&code=" + code
         #expect(refusal(text) == .invalidCode)
     }
 
