@@ -7,6 +7,10 @@ final class AppModel {
         case setup, signedIn(SavedSession)
     }
 
+    enum Connection: Equatable {
+        case connected(version: String), notReachable
+    }
+
     enum Step: Int {
         case server = 1, noAccounts, account
     }
@@ -90,6 +94,7 @@ final class AppModel {
     private(set) var isChecking = false
     private(set) var checkedServer: CheckedServer?
     private(set) var serverProblem: ServerProblem?
+    private(set) var connection: Connection?
 
     let sessionStore: any SessionStore
     private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
@@ -153,5 +158,40 @@ final class AppModel {
 
     func change() {
         checkedServer = nil
+    }
+
+    func checkSession() async {
+        guard case .signedIn(let session) = phase else { return }
+        guard let client = client(for: session) else {
+            endSession(session)
+            return
+        }
+        let answer: Connection
+        do {
+            _ = try await client.me()
+            answer = .connected(version: try await client.info().version)
+        } catch {
+            guard phase == .signedIn(session) else { return }
+            switch error {
+            case is CancellationError: break
+            case APIError.unauthorized: endSession(session)
+            default: connection = .notReachable
+            }
+            return
+        }
+        guard phase == .signedIn(session) else { return }
+        connection = answer
+    }
+
+    private func client(for session: SavedSession) -> (any ServerAPI)? {
+        URL(string: session.origin).map { makeClient($0, session.token) }
+    }
+
+    private func endSession(_ session: SavedSession) {
+        try? sessionStore.delete()
+        checkedServer = nil
+        connection = nil
+        address = session.origin
+        phase = .setup
     }
 }
