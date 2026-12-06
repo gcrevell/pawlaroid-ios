@@ -4,6 +4,9 @@ struct SetupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(idType: String.self)
+    @FocusState private var usernameFocused: Bool
+    @FocusState private var passwordFocused: Bool
+    @FocusState private var deviceNameFocused: Bool
     private let deviceName = DeviceModel.defaultName
 
     var body: some View {
@@ -12,8 +15,8 @@ struct SetupView: View {
                 Hero(subtitle: "Connect this \(deviceName) to your Pupload server to back up its photos.")
                 VStack(spacing: 12) {
                     ServerCard()
-                    AccountCard()
-                    DeviceCard(deviceName: deviceName)
+                    AccountCard(username: $usernameFocused, password: $passwordFocused, deviceName: $deviceNameFocused)
+                    DeviceCard(defaultName: deviceName, isFocused: $deviceNameFocused)
                 }
                 .stepCardAnimation(value: model.step.rawValue)
                 .padding(.horizontal, 16)
@@ -30,14 +33,14 @@ struct SetupView: View {
             withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: ServerCard.problemID) }
         }
         .safeAreaInset(edge: .bottom) {
-            Button { Task { await model.checkServer() } } label: {
+            Button { Task { if model.step == .account { await model.signIn() } else { await model.checkServer() } } } label: {
                 buttonLabel.font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.extraLarge)
             .tint(.accentDeep)
-            .disabled(!model.canCheck)
+            .disabled(model.step == .account ? !model.canSignIn : !model.canCheck)
             .padding(.horizontal, 16)
             .padding(.top, 22)
             .padding(.bottom, 10)
@@ -47,21 +50,19 @@ struct SetupView: View {
         .background(Color.surfacePage)
     }
 
-    @ViewBuilder private var buttonLabel: some View {
-        if model.step == .account {
-            Text("Sign in")
-        } else {
-            let title = model.step == .noAccounts ? "Check again" : "Check server"
-            HStack(spacing: 8) {
-                if model.step == .noAccounts { Image(systemName: "arrow.clockwise").accessibilityHidden(true) }
-                Text(title)
-            }
-            .opacity(model.isChecking ? 0 : 1)
-            .overlay { if model.isChecking { ProgressView() } }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(title)
-            .accessibilityValue(model.isChecking ? "Checking" : "")
+    private var buttonLabel: some View {
+        let isSignIn = model.step == .account
+        let title = isSignIn ? "Sign in" : model.step == .noAccounts ? "Check again" : "Check server"
+        let isBusy = isSignIn ? model.isSigningIn : model.isChecking
+        return HStack(spacing: 8) {
+            if model.step == .noAccounts { Image(systemName: "arrow.clockwise").accessibilityHidden(true) }
+            Text(title)
         }
+        .opacity(isBusy ? 0 : 1)
+        .overlay { if isBusy { ProgressView() } }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(title)
+        .accessibilityValue(isBusy ? (isSignIn ? "Signing in" : "Checking") : "")
     }
 }
 
