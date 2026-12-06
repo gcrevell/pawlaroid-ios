@@ -14,3 +14,28 @@ extension ServerInfo {
 }
 
 struct EmptyResponse: Decodable, Sendable {}
+
+struct User: Codable, Equatable, Sendable {
+    let id: Int
+    let username: String
+    let isAdmin: Bool
+    /// Kept as the server's text: nothing reads it, so a date format can't break decoding.
+    let createdAt: String
+}
+
+struct SignInAnswer: Codable, Equatable, Sendable {
+    struct Device: Codable, Equatable, Sendable {
+        let id: Int
+        let name: String
+    }
+
+    let user: User
+    let token: String
+    let device: Device
+}
+
+struct DeviceBody: Codable, Equatable, Sendable {
+    let installId: String
+    let name: String
+    let model: String
+}

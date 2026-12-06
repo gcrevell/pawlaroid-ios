@@ -49,6 +49,62 @@ struct APIClientTests {
         #expect(stub.requests.first?.httpMethod == "DELETE")
     }
 
+    private let device = DeviceBody(installId: "123E4567-E89B-12D3-A456-426614174000", name: "Alex’s iPhone", model: "iPhone16,2")
+    private let deviceJSON: NSDictionary = ["installId": "123E4567-E89B-12D3-A456-426614174000", "name": "Alex’s iPhone", "model": "iPhone16,2"]
+    private let answerJSON = #"{"user":{"id":1,"username":"alex","isAdmin":true,"createdAt":"2026-11-02T09:14:00.000Z"},"token":"9mJxExampleToken","device":{"id":4,"name":"Alex’s iPhone"}}"#
+    private let alex = User(id: 1, username: "alex", isAdmin: true, createdAt: "2026-11-02T09:14:00.000Z")
+
+    private func sentJSON(_ stub: StubServer) throws -> NSDictionary {
+        let sent = try #require(stub.bodies.first ?? nil)
+        return try #require(JSONSerialization.jsonObject(with: sent) as? NSDictionary)
+    }
+
+    @Test("signIn with a username posts the username, password and device, and reads the token answer")
+    func signInWithAPassword() async throws {
+        let stub = StubServer(status: 201, body: answerJSON)
+        let answer = try await stub.client().signIn(username: "alex", password: "a long passphrase", device: device)
+        #expect(answer == SignInAnswer(user: alex, token: "9mJxExampleToken", device: .init(id: 4, name: "Alex’s iPhone")))
+        let request = try #require(stub.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path() == "/api/v1/sessions")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "Origin") == nil)
+        #expect(try sentJSON(stub) == ["username": "alex", "password": "a long passphrase", "device": deviceJSON])
+    }
+
+    @Test("signIn with a pairing code posts its 12 characters and the device")
+    func signInWithAPairingCode() async throws {
+        let stub = StubServer(status: 201, body: answerJSON)
+        let code = try #require(PairingCode("7kq2-m9xd-pl4r"))
+        let answer = try await stub.client().signIn(pairingCode: code, device: device)
+        #expect(answer.token == "9mJxExampleToken")
+        let request = try #require(stub.requests.first)
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.path() == "/api/v1/sessions")
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "Origin") == nil)
+        #expect(try sentJSON(stub) == ["pairingCode": "7KQ2M9XDPL4R", "device": deviceJSON])
+    }
+
+    @Test("me asks GET /api/v1/me with the token and unwraps the user")
+    func meReadsTheUser() async throws {
+        let stub = StubServer(status: 200, body: #"{"user":{"id":1,"username":"alex","isAdmin":true,"createdAt":"2026-11-02T09:14:00.000Z"}}"#)
+        #expect(try await stub.client(token: "abc123").me() == alex)
+        #expect(stub.requests.first?.httpMethod == "GET")
+        #expect(stub.requests.first?.url?.path() == "/api/v1/me")
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer abc123")
+    }
+
+    @Test("signOut sends DELETE /api/v1/sessions/current with the token and accepts the 204")
+    func signOutDeletesTheSession() async throws {
+        let stub = StubServer(status: 204, body: "")
+        try await stub.client(token: "abc123").signOut()
+        #expect(stub.requests.first?.httpMethod == "DELETE")
+        #expect(stub.requests.first?.url?.path() == "/api/v1/sessions/current")
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer abc123")
+        #expect((stub.bodies.first ?? nil) == nil)
+    }
+
     @Test("A 4xx or 5xx becomes its error, with the server's error text as the message", arguments: [
         (400, #"{"error":"The body should be a JSON object."}"#, APIError.rejected("The body should be a JSON object.")),
         (401, #"{"error":"That username or password is wrong."}"#, .unauthorized("That username or password is wrong.")),
