@@ -20,4 +20,5 @@ extension Color {
     static let syntaxCyan = Color(light: 0x00709C, dark: 0x00DDF4)
     static let syntaxTeal = Color(light: 0x00756D, dark: 0x06BBA1)
     static let textMuted = Color(light: 0x6B6880, dark: 0x8E87B0)
+    static let borderDefault = Color(light: 0xD9D8DF, dark: 0x3A3A41)
 }
