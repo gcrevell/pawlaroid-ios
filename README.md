@@ -46,4 +46,11 @@ xcodebuild -project Pupload.xcodeproj -scheme Pupload \
   -destination 'generic/platform=iOS Simulator' build
 ```
 
-The build should finish with no warnings. Then run it from Xcode on an iPhone and an iPad simulator, and check that each screen you changed looks right on both.
+The build should finish with no warnings. Run the unit tests on a simulator:
+
+```sh
+xcodebuild -project Pupload.xcodeproj -scheme Pupload \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' test
+```
+
+Then run the app from Xcode on an iPhone and an iPad simulator, and check that each screen you changed looks right on both. What only a real phone shows (App Transport Security, the Local Network prompt, the Camera app) is checked by hand.
