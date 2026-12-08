@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SetupView: View {
-    @State private var address = ""
+    @Environment(AppModel.self) private var model
     private let deviceName = DeviceModel.defaultName
 
     var body: some View {
@@ -9,10 +9,11 @@ struct SetupView: View {
             VStack(spacing: 0) {
                 hero
                 VStack(spacing: 12) {
-                    ServerCard(address: $address)
+                    ServerCard()
                     AccountCard()
                     DeviceCard(deviceName: deviceName)
                 }
+                .stepCardAnimation(value: model.step.rawValue)
                 .padding(.horizontal, 16)
                 Callout(.tip, message: "Have Pupload's Devices page open? Point the Camera app at its QR code and Pupload fills all of this in.", announces: false)
                     .padding(.top, 18)
@@ -22,14 +23,14 @@ struct SetupView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            Button { } label: {
-                Text("Check server").font(.headline).frame(maxWidth: .infinity)
+            Button { Task { await model.checkServer() } } label: {
+                buttonLabel.font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.extraLarge)
             .tint(.accentDeep)
-            .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(!model.canCheck)
             .padding(.horizontal, 16)
             .padding(.top, 22)
             .padding(.bottom, 10)
@@ -37,6 +38,18 @@ struct SetupView: View {
             .background(LinearGradient(stops: [.init(color: Color.surfacePage.opacity(0), location: 0), .init(color: Color.surfacePage, location: 0.3)], startPoint: .top, endPoint: .bottom))
         }
         .background(Color.surfacePage)
+    }
+
+    @ViewBuilder private var buttonLabel: some View {
+        if model.step == .account {
+            Text("Sign in")
+        } else {
+            Text("Check server")
+                .opacity(model.isChecking ? 0 : 1)
+                .overlay { if model.isChecking { ProgressView() } }
+                .accessibilityLabel("Check server")
+                .accessibilityValue(model.isChecking ? "Checking" : "")
+        }
     }
 
     private var hero: some View {
@@ -65,5 +78,5 @@ private extension View {
 }
 
 #Preview {
-    SetupView()
+    SetupView().environment(AppModel())
 }

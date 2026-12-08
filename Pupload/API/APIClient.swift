@@ -1,6 +1,10 @@
 import Foundation
 
-struct APIClient: Sendable {
+protocol ServerAPI: Sendable {
+    func info() async throws -> ServerInfo
+}
+
+struct APIClient: ServerAPI {
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = true

@@ -1,0 +1,99 @@
+import Foundation
+import Synchronization
+import Testing
+@testable import Pupload
+
+private let pupload = ServerInfo(version: "2026.11.3", setupNeeded: false)
+
+private final class FakeServer: ServerAPI, Sendable {
+    let answer: Result<ServerInfo, any Error>
+    private let asked = Mutex<[URL]>([])
+    private let infoCalls = Mutex(0)
+
+    init(_ answer: Result<ServerInfo, any Error> = .success(pupload)) {
+        self.answer = answer
+    }
+
+    var origins: [URL] { asked.withLock { $0 } }
+    var infoCallCount: Int { infoCalls.withLock { $0 } }
+
+    func makeClient(for origin: URL) -> any ServerAPI {
+        asked.withLock { $0.append(origin) }
+        return self
+    }
+
+    func info() async throws -> ServerInfo {
+        infoCalls.withLock { $0 += 1 }
+        return try answer.get()
+    }
+}
+
+@MainActor
+struct AppModelTests {
+    private func model(using server: FakeServer, typing address: String = "192.168.1.20:7875") -> AppModel {
+        let model = AppModel(makeClient: server.makeClient(for:))
+        model.address = address
+        return model
+    }
+
+    @Test("The typed address reaches the client as its origin, and info is asked once")
+    func typedAddressBecomesOrigin() async {
+        let server = FakeServer()
+        await model(using: server).checkServer()
+        #expect(server.origins == [URL(string: "http://192.168.1.20:7875")])
+        #expect(server.infoCallCount == 1)
+    }
+
+    @Test("A Pupload's answer marks card 1 done with the address and version, and opens card 2")
+    func puploadAnswerFinishesCardOne() async {
+        let model = model(using: FakeServer())
+        await model.checkServer()
+        #expect(model.step == .account)
+        #expect(model.checkedServer?.info == pupload)
+        #expect(model.checkedServer?.shownAddress == "192.168.1.20:7875")
+        #expect(!model.isChecking)
+        #expect(!model.canCheck)
+    }
+
+    @Test("Change opens card 1 again with the typed text kept")
+    func changeReopensCardOne() async {
+        let model = model(using: FakeServer())
+        await model.checkServer()
+        model.change()
+        #expect(model.step == .server)
+        #expect(model.address == "192.168.1.20:7875")
+        #expect(model.canCheck)
+    }
+
+    @Test("A failure, a server with no accounts and a refused address leave card 1 open", arguments: [
+        ("an error", "192.168.1.20:7875", Result<ServerInfo, any Error>.failure(APIError.unreachable), 1),
+        ("setupNeeded", "192.168.1.20:7875", .success(ServerInfo(version: "2026.11.3", setupNeeded: true)), 1),
+        ("a refused address", "http://pi.lan", .success(pupload), 0),
+    ])
+    func failuresLeaveCardOneOpen(_: String, address: String, answer: Result<ServerInfo, any Error>, clientsMade: Int) async {
+        let server = FakeServer(answer)
+        let model = model(using: server, typing: address)
+        await model.checkServer()
+        #expect(model.step == .server)
+        #expect(model.checkedServer == nil)
+        #expect(!model.isChecking)
+        #expect(server.origins.count == clientsMade)
+    }
+
+    @Test("The help line follows what's typed", arguments: [
+        ("", "The address you open Pupload at in a browser."),
+        ("   ", "The address you open Pupload at in a browser."),
+        ("http://pi.lan", "The address you open Pupload at in a browser."),
+        ("192.168.1.20:7875", "A local address, so Pupload will use http://192.168.1.20:7875"),
+        ("pi.local:7875", "A local address, so Pupload will use http://pi.local:7875"),
+        ("http://192.168.1.20:7875", "A local address, so Pupload will use http://192.168.1.20:7875"),
+        ("https://192.168.1.20:7875", "Pupload will use https://192.168.1.20:7875"),
+        ("pupload.example.com", "Pupload will use https://pupload.example.com"),
+        ("192.168.1", "Pupload will use https://192.168.1"),
+    ])
+    func helpLine(typed: String, help: String) {
+        let model = AppModel()
+        model.address = typed
+        #expect(model.addressHelp == help)
+    }
+}
