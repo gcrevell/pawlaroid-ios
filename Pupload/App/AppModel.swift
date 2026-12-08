@@ -94,7 +94,9 @@ final class AppModel {
         didSet { if address != oldValue { serverProblem = nil } }
     }
     private(set) var isChecking = false
-    private(set) var checkedServer: CheckedServer?
+    private(set) var checkedServer: CheckedServer? {
+        didSet { if checkedServer != oldValue { signInProblem = nil } }
+    }
     private(set) var serverProblem: ServerProblem?
     private(set) var connection: Connection?
     private(set) var saveFailed = false
@@ -102,6 +104,7 @@ final class AppModel {
     var password = ""
     var deviceName = DeviceModel.defaultName
     private(set) var isSigningIn = false
+    private(set) var signInProblem: APIError?
 
     let sessionStore: any SessionStore
     private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
@@ -180,6 +183,7 @@ final class AppModel {
 
     func signIn() async {
         guard phase == .setup, canSignIn, let server = checkedServer else { return }
+        signInProblem = nil
         guard let origin = URL(string: server.address.origin) else {
             preconditionFailure("ServerAddress made the origin \(server.address.origin), which isn't a URL. Fix ServerAddress to refuse it.")
         }
@@ -195,6 +199,9 @@ final class AppModel {
             answer = try await makeClient(origin, nil).signIn(username: username, password: password, device: device)
         } catch {
             isSigningIn = false
+            guard phase == .setup, checkedServer == server, let error = error as? APIError else { return }
+            signInProblem = error
+            if case .unauthorized = error { password = "" }
             return
         }
         isSigningIn = false

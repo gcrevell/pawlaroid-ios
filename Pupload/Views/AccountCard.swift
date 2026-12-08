@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct AccountCard: View {
+    static let problemID = "sign-in-problem"
+
     @Environment(AppModel.self) private var model
     var usernameFocused: FocusState<Bool>.Binding
     var passwordFocused: FocusState<Bool>.Binding
@@ -30,6 +32,19 @@ struct AccountCard: View {
                     .submitLabel(.next)
                     .onSubmit { deviceNameFocused.wrappedValue = true }
             }
+            if let problem = model.signInProblem {
+                Callout(.error, message: problem.message, systemImage: Self.systemImage(for: problem))
+                    .padding(.top, 2)
+                    .id(Self.problemID)
+            }
+        }
+    }
+
+    private static func systemImage(for problem: APIError) -> String? {
+        switch problem {
+        case .rateLimited: "clock"
+        case .unreachable: "wifi.exclamationmark"
+        default: nil
         }
     }
 }

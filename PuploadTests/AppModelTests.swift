@@ -8,6 +8,9 @@ private let alexAccount = User(id: 1, username: "alex", isAdmin: true, createdAt
 
 private let newAnswer = SignInAnswer(user: alexAccount, token: "new-token", device: .init(id: 8, name: "iPhone"))
 private let installID = "0F8FAD5B-D9CB-469F-A165-70867728950E"
+private let wrongPassword = "That username and password don't match an account."
+private let badDeviceName = "A device name is 1 to 64 characters, not counting spaces around it."
+private let tooManyTries = "Too many failed sign-ins. Try again in 15 minutes."
 
 private final class FakeServer: ServerAPI, Sendable {
     struct Answers {
@@ -905,21 +908,6 @@ struct AppModelTests {
         #expect(!model.isSigningIn)
     }
 
-    @Test("A refused sign-in stays at the Sign in step with the password kept and nothing saved", .timeLimit(.minutes(1)))
-    func refusedSignInChangesNothing() async {
-        let server = FakeServer()
-        server.answers.signIn = .failure(APIError.unauthorized("Wrong username or password."))
-        let store = FakeSessionStore()
-        let model = await checkedModel(server, store: store)
-        await model.signIn()
-        #expect(server.calls.signIns.count == 1)
-        #expect(model.phase == .setup)
-        #expect(model.step == .account)
-        #expect(model.password == " correct horse battery ")
-        #expect(store.calls.saves.isEmpty)
-        #expect(!model.isSigningIn)
-    }
-
     @Test("While a sign-in waits, Sign in is off and a second one sends nothing", .timeLimit(.minutes(1)))
     func secondSignInWhileWaiting() async {
         let server = FakeServer()
@@ -1005,5 +993,116 @@ struct AppModelTests {
         #expect(refused.username == alex.username)
         #expect(refused.deviceName == alex.deviceName)
         #expect(refused.password.isEmpty)
+    }
+
+    @Test("A 401 shows the server's message, clears the password, keeps the username, saves nothing and ends no session", .timeLimit(.minutes(1)))
+    func unauthorizedSignInShowsMessageAndClearsPassword() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongPassword))
+        let store = FakeSessionStore()
+        let model = await checkedModel(server, store: store)
+        await model.signIn()
+        #expect(server.calls.signIns.count == 1)
+        #expect(model.signInProblem == .unauthorized(wrongPassword))
+        #expect(model.password.isEmpty)
+        #expect(model.username == "alex")
+        #expect(model.phase == .setup)
+        #expect(model.step == .account)
+        #expect(store.calls.saves.isEmpty)
+        #expect(store.calls.deletes == 0)
+        #expect(server.calls.signOut == 0)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A 400 shows the server's message and keeps the password", .timeLimit(.minutes(1)))
+    func rejectedSignInShowsMessage() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.rejected(badDeviceName))
+        let model = await checkedModel(server)
+        await model.signIn()
+        #expect(model.signInProblem == .rejected(badDeviceName))
+        #expect(model.password == " correct horse battery ")
+        #expect(model.phase == .setup)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A 429 shows the server's message exactly as sent and keeps the password", .timeLimit(.minutes(1)))
+    func rateLimitedSignInShowsMessage() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.rateLimited(tooManyTries))
+        let model = await checkedModel(server)
+        await model.signIn()
+        #expect(model.signInProblem == .rateLimited(tooManyTries))
+        #expect(model.password == " correct horse battery ")
+        #expect(model.phase == .setup)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A server that can't be reached, a 5xx or a reply that isn't Pupload's shows its message and keeps the password", .timeLimit(.minutes(1)), arguments: [
+        APIError.unreachable, .server(nil), .notPupload,
+    ])
+    func otherFailuresShowTheirMessage(error: APIError) async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(error)
+        let model = await checkedModel(server)
+        await model.signIn()
+        #expect(model.signInProblem == error)
+        #expect(model.password == " correct horse battery ")
+        #expect(model.phase == .setup)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("The next sign-in clears the message while it waits, and a 201 then shows Confirm pairing", .timeLimit(.minutes(1)))
+    func nextSignInClearsMessage() async throws {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongPassword))
+        let model = await checkedModel(server)
+        await model.signIn()
+        #expect(model.signInProblem == .unauthorized(wrongPassword))
+        server.answers.signIn = .success(newAnswer)
+        server.answers.duringSignIn = { #expect(model.signInProblem == nil) }
+        await model.signIn()
+        #expect(model.signInProblem == nil)
+        #expect(try model.phase == .confirmPairing(#require(model.checkedServer), newAnswer))
+    }
+
+    @Test("Change clears the message, and checking the same server again doesn't bring it back", .timeLimit(.minutes(1)))
+    func changeClearsMessage() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongPassword))
+        let model = await checkedModel(server)
+        await model.signIn()
+        #expect(model.signInProblem == .unauthorized(wrongPassword))
+        model.change()
+        #expect(model.signInProblem == nil)
+        await model.checkServer()
+        #expect(model.step == .account)
+        #expect(model.signInProblem == nil)
+    }
+
+    @Test("A 401 that arrives after Change shows nothing and keeps the password", .timeLimit(.minutes(1)))
+    func refusalAfterChangeChangesNothing() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongPassword))
+        let model = await checkedModel(server)
+        server.answers.duringSignIn = { model.change() }
+        await model.signIn()
+        #expect(model.signInProblem == nil)
+        #expect(model.password == " correct horse battery ")
+        #expect(model.step == .server)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A 401 that arrives once the phase has moved on keeps that phase, shows nothing and keeps the password", .timeLimit(.minutes(1)))
+    func refusalAfterPhaseMovedChangesNothing() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongPassword))
+        let model = await checkedModel(server)
+        server.answers.duringSignIn = { model.phase = .signedIn(alex) }
+        await model.signIn()
+        #expect(model.phase == .signedIn(alex))
+        #expect(model.signInProblem == nil)
+        #expect(model.password == " correct horse battery ")
+        #expect(!model.isSigningIn)
     }
 }
