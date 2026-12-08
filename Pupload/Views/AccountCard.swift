@@ -11,7 +11,27 @@ struct AccountCard: View {
     var body: some View {
         let isOpen = model.step == .account
         StepCard(step: 2, title: "Account", aside: isOpen ? nil : "Password or QR code", status: isOpen ? .open : .dimmed) {
-            fields
+            content
+        }
+    }
+
+    private var content: some View {
+        @Bindable var model = model
+        return VStack(alignment: .leading, spacing: 12) {
+            SignInMethodPicker(selection: $model.signInMethod).disabled(model.isSigningIn)
+            switch model.signInMethod {
+            case .password: fields
+            case .qrCode: qrCode
+            }
+        }
+    }
+
+    private var qrCode: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CameraAppPicture()
+            Text("Open the Camera app and point it at the QR code on Pupload's Devices page, then tap Open in Pupload.")
+                .font(.subheadline)
+                .padding(.horizontal, 4)
         }
     }
 

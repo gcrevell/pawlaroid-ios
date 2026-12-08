@@ -15,6 +15,10 @@ final class AppModel {
         case server = 1, noAccounts, account
     }
 
+    enum SignInMethod {
+        case password, qrCode
+    }
+
     struct CheckedServer: Equatable {
         let address: ServerAddress
         let info: ServerInfo
@@ -95,7 +99,11 @@ final class AppModel {
     }
     private(set) var isChecking = false
     private(set) var checkedServer: CheckedServer? {
-        didSet { if checkedServer != oldValue { signInProblem = nil } }
+        didSet {
+            guard checkedServer != oldValue else { return }
+            signInProblem = nil
+            signInMethod = .password
+        }
     }
     private(set) var serverProblem: ServerProblem?
     private(set) var connection: Connection?
@@ -103,6 +111,7 @@ final class AppModel {
     var username = ""
     var password = ""
     var deviceName = DeviceModel.defaultName
+    var signInMethod = SignInMethod.password
     private(set) var isSigningIn = false
     private(set) var signInProblem: APIError?
 
@@ -131,7 +140,7 @@ final class AppModel {
     }
 
     var canSignIn: Bool {
-        step == .account && !isSigningIn && !trimmedDeviceName.isEmpty
+        step == .account && signInMethod == .password && !isSigningIn && !trimmedDeviceName.isEmpty
     }
 
     private var trimmedDeviceName: String {

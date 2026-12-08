@@ -28,6 +28,7 @@ struct SetupView: View {
                         .padding(.horizontal, 32)
                 }
             }
+            .padding(.bottom, hidesPinnedButton ? 30 : 0)
             .stepCardAnimation(value: model.step.rawValue)
             .readableColumn()
         }
@@ -42,21 +43,27 @@ struct SetupView: View {
             withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: AccountCard.problemID) }
         }
         .safeAreaInset(edge: .bottom) {
-            Button { Task { if model.step == .account { await model.signIn() } else { await model.checkServer() } } } label: {
-                buttonLabel.font(.headline).frame(maxWidth: .infinity)
+            if !hidesPinnedButton {
+                Button { Task { if model.step == .account { await model.signIn() } else { await model.checkServer() } } } label: {
+                    buttonLabel.font(.headline).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.extraLarge)
+                .tint(.accentDeep)
+                .disabled(model.step == .account ? !model.canSignIn : !model.canCheck)
+                .padding(.horizontal, 16)
+                .padding(.top, 22)
+                .padding(.bottom, 10)
+                .readableColumn()
+                .background(LinearGradient(stops: [.init(color: Color.surfacePage.opacity(0), location: 0), .init(color: Color.surfacePage, location: 0.3)], startPoint: .top, endPoint: .bottom))
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.extraLarge)
-            .tint(.accentDeep)
-            .disabled(model.step == .account ? !model.canSignIn : !model.canCheck)
-            .padding(.horizontal, 16)
-            .padding(.top, 22)
-            .padding(.bottom, 10)
-            .readableColumn()
-            .background(LinearGradient(stops: [.init(color: Color.surfacePage.opacity(0), location: 0), .init(color: Color.surfacePage, location: 0.3)], startPoint: .top, endPoint: .bottom))
         }
         .background(Color.surfacePage)
+    }
+
+    private var hidesPinnedButton: Bool {
+        model.step == .account && model.signInMethod == .qrCode
     }
 
     private var buttonLabel: some View {

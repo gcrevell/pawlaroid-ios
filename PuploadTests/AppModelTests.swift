@@ -1105,4 +1105,28 @@ struct AppModelTests {
         #expect(model.password == " correct horse battery ")
         #expect(!model.isSigningIn)
     }
+
+    @Test("QR code turns Sign in off and sends nothing, and Password turns it back on", .timeLimit(.minutes(1)))
+    func qrCodeTurnsSignInOff() async {
+        let server = FakeServer()
+        let model = await checkedModel(server)
+        #expect(model.canSignIn)
+        model.signInMethod = .qrCode
+        #expect(!model.canSignIn)
+        await model.signIn()
+        #expect(server.calls.signIns.isEmpty)
+        model.signInMethod = .password
+        #expect(model.canSignIn)
+    }
+
+    @Test("Checking the same server again keeps QR code, and Change brings back Password", .timeLimit(.minutes(1)))
+    func qrCodeLastsUntilChange() async {
+        let model = await checkedModel(FakeServer())
+        model.signInMethod = .qrCode
+        await model.checkServer()
+        #expect(model.step == .account)
+        #expect(model.signInMethod == .qrCode)
+        model.change()
+        #expect(model.signInMethod == .password)
+    }
 }
