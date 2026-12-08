@@ -11,4 +11,9 @@ extension Color {
     static let stateError = Color(light: 0xC62839, dark: 0xFF525A)
     static let stateWarning = Color(light: 0x8F4F00, dark: 0xFCB100)
     static let textSecondary = Color(light: 0x4A4759, dark: 0xBAB8CC)
+    static let stateSuccess = Color(light: 0x1B7A36, dark: 0x00DD8B)
+    static let surfacePanel = Color(light: 0xFFFFFF, dark: 0x252529)
+    static let accentDeep = Color(light: 0x7209B7, dark: 0x7209B7)
+    static let textOnAccent = Color(light: 0xEEEDF9, dark: 0xEEEDF9)
+    static let textMuted = Color(light: 0x6B6880, dark: 0x8E87B0)
 }
