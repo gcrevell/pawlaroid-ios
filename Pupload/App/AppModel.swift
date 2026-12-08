@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 final class AppModel {
     enum Phase: Equatable {
-        case setup, signedIn(SavedSession)
+        case setup, signedIn(SavedSession), confirmPairing(CheckedServer, SignInAnswer)
     }
 
     enum Connection: Equatable {
@@ -87,7 +87,9 @@ final class AppModel {
         }
     }
 
-    var phase: Phase
+    var phase: Phase {
+        didSet { if phase != oldValue { saveFailed = false } }
+    }
     var address = "" {
         didSet { if address != oldValue { serverProblem = nil } }
     }
@@ -95,6 +97,7 @@ final class AppModel {
     private(set) var checkedServer: CheckedServer?
     private(set) var serverProblem: ServerProblem?
     private(set) var connection: Connection?
+    private(set) var saveFailed = false
 
     let sessionStore: any SessionStore
     private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
@@ -199,6 +202,29 @@ final class AppModel {
         guard case .signedIn(let session) = phase else { return }
         let client = client(for: session)
         endSession(session)
+        try? await client?.signOut()
+    }
+
+    func confirm() {
+        guard case .confirmPairing(let server, let answer) = phase else { return }
+        let session = SavedSession(
+            origin: server.address.origin, token: answer.token, username: answer.user.username,
+            deviceId: answer.device.id, deviceName: answer.device.name)
+        do {
+            try sessionStore.save(session)
+        } catch {
+            saveFailed = true
+            return
+        }
+        phase = .signedIn(session)
+    }
+
+    func decline() async {
+        guard case .confirmPairing(let server, let answer) = phase else { return }
+        let client = URL(string: server.address.origin).map { makeClient($0, answer.token) }
+        checkedServer = nil
+        address = ""
+        phase = .setup
         try? await client?.signOut()
     }
 }
