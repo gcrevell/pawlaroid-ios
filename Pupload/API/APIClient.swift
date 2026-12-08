@@ -30,6 +30,26 @@ struct APIClient: Sendable {
         }
     }
 
+    func signIn(username: String, password: String, device: DeviceBody) async throws -> SignInAnswer {
+        struct Body: Encodable { let username: String, password: String, device: DeviceBody }
+        return try await send("api/v1/sessions", method: "POST", body: Body(username: username, password: password, device: device))
+    }
+
+    func signIn(pairingCode: PairingCode, device: DeviceBody) async throws -> SignInAnswer {
+        struct Body: Encodable { let pairingCode: String, device: DeviceBody }
+        return try await send("api/v1/sessions", method: "POST", body: Body(pairingCode: pairingCode.value, device: device))
+    }
+
+    func me() async throws -> User {
+        struct Answer: Decodable { let user: User }
+        let answer: Answer = try await send("api/v1/me")
+        return answer.user
+    }
+
+    func signOut() async throws {
+        let _: EmptyResponse = try await send("api/v1/sessions/current", method: "DELETE")
+    }
+
     func send<Response: Decodable>(_ path: String, method: String = "GET", body: (any Encodable)? = nil) async throws -> Response {
         var request = URLRequest(url: origin.appending(path: path))
         request.httpMethod = method
