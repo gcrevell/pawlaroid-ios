@@ -12,6 +12,7 @@ private final class FakeServer: ServerAPI, Sendable {
         var me: Result<User, any Error> = .success(alexAccount)
         var signOut: Result<Void, any Error> = .success(())
         var duringMe: (@MainActor @Sendable () async -> Void)?
+        var duringSignOut: (@MainActor @Sendable () async -> Void)?
     }
 
     struct Client: Equatable {
@@ -55,7 +56,9 @@ private final class FakeServer: ServerAPI, Sendable {
     }
 
     func signOut() async throws {
-        try state.withLock { $0.calls.signOut += 1; return $0.answers.signOut }.get()
+        let interruption = state.withLock { $0.calls.signOut += 1; return $0.answers.duringSignOut.take() }
+        await interruption?()
+        try state.withLock { $0.answers.signOut }.get()
     }
 }
 
@@ -599,5 +602,74 @@ struct AppModelTests {
         #expect(model.phase == .setup)
         #expect(model.connection == nil)
         #expect(server.calls.clients.isEmpty)
+    }
+
+    @Test("Signing out calls sign-out once, with the saved session's origin and token")
+    func signOutUsesSavedSession() async {
+        let server = FakeServer()
+        await signedInModel(server).signOut()
+        #expect(server.calls.clients == [.init(origin: URL(string: alex.origin)!, token: alex.token)])
+        #expect(server.calls.signOut == 1)
+    }
+
+    @Test("A sign-out call that fails still deletes the session and shows Setup")
+    func signOutFailureStillSignsOut() async {
+        let server = FakeServer()
+        server.answers.signOut = .failure(APIError.unreachable)
+        let store = FakeSessionStore(.success(alex))
+        let model = signedInModel(server, store: store)
+        await model.signOut()
+        #expect(store.calls.deletes == 1)
+        #expect(model.phase == .setup)
+    }
+
+    @Test("After signing out, Setup is at card 1 with the saved address filled in")
+    func signOutOpensSetupWithAddress() async {
+        let model = signedInModel(FakeServer())
+        await model.signOut()
+        #expect(model.phase == .setup)
+        #expect(model.address == alex.origin)
+        #expect(model.step == .server)
+        #expect(model.checkedServer == nil)
+    }
+
+    @Test("Signing out deletes the session and shows Setup before the sign-out call goes out")
+    func signOutEndsSessionFirst() async {
+        let server = FakeServer()
+        let store = FakeSessionStore(.success(alex))
+        let model = signedInModel(server, store: store)
+        server.answers.duringSignOut = {
+            #expect(store.calls.deletes == 1)
+            #expect(model.phase == .setup)
+            #expect(model.address == alex.origin)
+        }
+        await model.signOut()
+        #expect(server.calls.signOut == 1)
+    }
+
+    @Test("Signing out while a check waits drops the check's answer", arguments: [
+        .success(alexAccount), .failure(APIError.unauthorized(nil)),
+    ] as [Result<User, any Error>])
+    func signOutWhileChecking(answer: Result<User, any Error>) async {
+        let store = FakeSessionStore(.success(alex))
+        let server = FakeServer()
+        server.answers.me = answer
+        let model = signedInModel(server, store: store)
+        server.answers.duringMe = { await model.signOut() }
+        await model.checkSession()
+        #expect(server.calls.signOut == 1)
+        #expect(model.phase == .setup)
+        #expect(model.address == alex.origin)
+        #expect(model.connection == nil)
+        #expect(store.calls.deletes == 1)
+    }
+
+    @Test("Signing out when not signed in makes no client and deletes nothing")
+    func signOutWhenNotSignedIn() async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        await AppModel(sessionStore: store, makeClient: server.makeClient(for:token:)).signOut()
+        #expect(server.calls.clients.isEmpty)
+        #expect(store.calls.deletes == 0)
     }
 }

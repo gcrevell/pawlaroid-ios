@@ -194,4 +194,11 @@ final class AppModel {
         address = session.origin
         phase = .setup
     }
+
+    func signOut() async {
+        guard case .signedIn(let session) = phase else { return }
+        let client = client(for: session)
+        endSession(session)
+        try? await client?.signOut()
+    }
 }

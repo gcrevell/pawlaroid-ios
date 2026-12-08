@@ -5,7 +5,12 @@ struct SignedInView: View {
     let connection: AppModel.Connection?
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @State private var isConfirmingSignOut = false
     private let deviceName = DeviceModel.defaultName
+
+    private var shownAddress: String {
+        session.origin.replacing(/^https?:\/\//, with: "")
+    }
 
     var body: some View {
         ScrollView {
@@ -21,7 +26,21 @@ struct SignedInView: View {
                         }
                     }
                     InfoCard(symbol: "person", tint: .accentColor, title: "Account") {
-                        Text("Signed in as \(session.username)").font(.body)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Signed in as \(session.username)").font(.body)
+                            Button { isConfirmingSignOut = true } label: {
+                                Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                            }
+                            .buttonStyle(GrayCapsuleButtonStyle(tint: .stateError))
+                            .padding(.top, 14)
+                            .confirmationDialog("Sign out of \(shownAddress)?", isPresented: $isConfirmingSignOut, titleVisibility: .visible) {
+                                Button("Sign out", role: .destructive) { Task { await model.signOut() } }
+                            }
+                            Text("Backups from this \(deviceName) stop. Photos already on the server stay there.")
+                                .font(.footnote).foregroundStyle(Color.textMuted)
+                                .padding(.horizontal, 4)
+                                .padding(.top, 8)
+                        }
                     }
                     InfoCard(symbol: deviceName == "iPad" ? "ipad" : "iphone", tint: .syntaxTeal, title: "This \(deviceName)") {
                         VStack(alignment: .leading, spacing: 8) {

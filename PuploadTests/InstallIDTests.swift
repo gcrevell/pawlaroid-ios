@@ -109,4 +109,33 @@ struct InstallIDTests {
         #expect(text.contains("SecItemAdd"))
         #expect(text.contains("-34018"))
     }
+
+    @MainActor
+    @Test("The install ID is kept through sign-out")
+    func keptThroughSignOut() async throws {
+        let sessionKeychain = Keychain(service: "com.pupload.Pupload.tests.signout", account: "session")
+        let installKeychain = Keychain(service: "com.pupload.Pupload.tests.signout", account: "installId")
+        try sessionKeychain.delete()
+        try installKeychain.delete()
+        defer {
+            try? sessionKeychain.delete()
+            try? installKeychain.delete()
+        }
+        let store = KeychainSessionStore(keychain: sessionKeychain)
+        try store.save(SavedSession(origin: "http://192.168.1.20:7875", token: "token", username: "alex", deviceId: 7, deviceName: "Work iPhone"))
+        let model = AppModel(sessionStore: store) { _, _ in SignOutServer() }
+        let installID = InstallID(keychain: installKeychain)
+        let before = try installID.read()
+
+        await model.signOut()
+
+        #expect(try installID.read() == before)
+        #expect(try store.read() == nil)
+    }
+}
+
+private struct SignOutServer: ServerAPI {
+    func info() async throws -> ServerInfo { throw APIError.notPupload }
+    func me() async throws -> User { throw APIError.notPupload }
+    func signOut() async throws {}
 }
