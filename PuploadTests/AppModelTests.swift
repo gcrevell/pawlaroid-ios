@@ -11,6 +11,7 @@ private final class FakeServer: ServerAPI, Sendable {
         var info: Result<ServerInfo, any Error> = .success(pupload)
         var me: Result<User, any Error> = .success(alexAccount)
         var signOut: Result<Void, any Error> = .success(())
+        var duringMe: (@MainActor @Sendable () async -> Void)?
     }
 
     struct Client: Equatable {
@@ -48,7 +49,9 @@ private final class FakeServer: ServerAPI, Sendable {
     }
 
     func me() async throws -> User {
-        try state.withLock { $0.calls.me += 1; return $0.answers.me }.get()
+        let interruption = state.withLock { $0.calls.me += 1; return $0.answers.duringMe.take() }
+        await interruption?()
+        return try state.withLock { $0.answers.me }.get()
     }
 
     func signOut() async throws {
@@ -477,5 +480,124 @@ struct AppModelTests {
 
         #expect(model.step == .server)
         #expect(model.checkedServer == nil)
+    }
+
+    private func signedInModel(_ server: FakeServer, store: FakeSessionStore = FakeSessionStore(.success(alex))) -> AppModel {
+        AppModel(sessionStore: store, makeClient: server.makeClient(for:token:))
+    }
+
+    @Test("A good check makes one client with the saved token, asks me and info once, and shows Connected with the version")
+    func goodSessionCheck() async {
+        let server = FakeServer()
+        let model = signedInModel(server)
+        await model.checkSession()
+        #expect(server.calls == .init(clients: [.init(origin: URL(string: alex.origin)!, token: alex.token)], info: 1, me: 1))
+        #expect(model.phase == .signedIn(alex))
+        #expect(model.connection == .connected(version: "2026.11.3"))
+    }
+
+    @Test("A 401 after a good check goes to Setup with the address filled in, the session deleted and Connected cleared")
+    func unauthorizedSessionCheck() async {
+        let store = FakeSessionStore(.success(alex))
+        let server = FakeServer()
+        let model = signedInModel(server, store: store)
+        await model.checkSession()
+        #expect(model.connection == .connected(version: "2026.11.3"))
+
+        server.answers.me = .failure(APIError.unauthorized(nil))
+        await model.checkSession()
+        #expect(model.phase == .setup)
+        #expect(model.address == alex.origin)
+        #expect(model.step == .server)
+        #expect(store.calls.deletes == 1)
+        #expect(model.connection == nil)
+    }
+
+    @Test("An unreachable server keeps Signed in, shows Not reachable and deletes nothing")
+    func unreachableSessionCheck() async {
+        let store = FakeSessionStore(.success(alex))
+        let server = FakeServer()
+        server.answers.me = .failure(APIError.unreachable)
+        let model = signedInModel(server, store: store)
+        await model.checkSession()
+        #expect(model.phase == .signedIn(alex))
+        #expect(model.connection == .notReachable)
+        #expect(store.calls.deletes == 0)
+    }
+
+    @Test("Any other error shows Not reachable and keeps Signed in", arguments: [
+        APIError.server(nil), APIError.rateLimited(nil), APIError.notPupload, URLError(.badServerResponse),
+    ] as [any Error])
+    func otherErrorSessionCheck(error: any Error) async {
+        let store = FakeSessionStore(.success(alex))
+        let server = FakeServer()
+        server.answers.info = .failure(error)
+        let model = signedInModel(server, store: store)
+        await model.checkSession()
+        #expect(model.phase == .signedIn(alex))
+        #expect(model.connection == .notReachable)
+        #expect(store.calls.deletes == 0)
+    }
+
+    @Test("A canceled check changes nothing")
+    func canceledSessionCheck() async {
+        let server = FakeServer()
+        server.answers.me = .failure(CancellationError())
+        let model = signedInModel(server)
+        await model.checkSession()
+        #expect(model.phase == .signedIn(alex))
+        #expect(model.connection == nil)
+    }
+
+    @Test("A second check turns Not reachable back into Connected")
+    func reachableAgain() async {
+        let server = FakeServer()
+        server.answers.me = .failure(APIError.unreachable)
+        let model = signedInModel(server)
+        await model.checkSession()
+        #expect(model.connection == .notReachable)
+
+        server.answers.me = .success(alexAccount)
+        await model.checkSession()
+        #expect(model.connection == .connected(version: "2026.11.3"))
+    }
+
+    @Test("An answer that arrives after the session ended changes nothing", arguments: [
+        .success(alexAccount), .failure(APIError.unauthorized(nil)), .failure(APIError.unreachable),
+    ] as [Result<User, any Error>])
+    func answerAfterSessionEnded(answer: Result<User, any Error>) async {
+        let store = FakeSessionStore(.success(alex))
+        let server = FakeServer()
+        server.answers.me = answer
+        let model = signedInModel(server, store: store)
+        server.answers.duringMe = { model.phase = .setup }
+        await model.checkSession()
+        #expect(server.calls.me == 1)
+        #expect(model.phase == .setup)
+        #expect(model.address.isEmpty)
+        #expect(model.connection == nil)
+        #expect(store.calls.deletes == 0)
+    }
+
+    @Test("A saved origin that isn't a URL goes to Setup with it filled in and the session deleted")
+    func unusableOriginSessionCheck() async {
+        let store = FakeSessionStore(.success(SavedSession(origin: "http://192.168.1.20:port", token: "token", username: "alex", deviceId: 7, deviceName: "Work iPhone")))
+        let server = FakeServer()
+        let model = signedInModel(server, store: store)
+        await model.checkSession()
+        #expect(model.phase == .setup)
+        #expect(model.address == "http://192.168.1.20:port")
+        #expect(store.calls.deletes == 1)
+        #expect(server.calls.clients.isEmpty)
+    }
+
+    @Test("Checking while not signed in makes no client")
+    func sessionCheckWhileSignedOut() async {
+        let server = FakeServer()
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        await model.checkSession()
+        #expect(model.phase == .setup)
+        #expect(model.connection == nil)
+        #expect(server.calls.clients.isEmpty)
     }
 }

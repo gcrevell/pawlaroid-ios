@@ -2,6 +2,9 @@ import SwiftUI
 
 struct SignedInView: View {
     let session: SavedSession
+    let connection: AppModel.Connection?
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     private let deviceName = DeviceModel.defaultName
 
     var body: some View {
@@ -9,8 +12,13 @@ struct SignedInView: View {
             VStack(spacing: 0) {
                 Hero(subtitle: "This \(deviceName) backs up its photos to your server.")
                 VStack(spacing: 12) {
-                    InfoCard(symbol: "server.rack", tint: .syntaxCyan, title: "Server") {
-                        Text(session.origin).font(.callout.monospaced())
+                    InfoCard(symbol: "server.rack", tint: .syntaxCyan, title: "Server", pill: pill) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(session.origin).font(.callout.monospaced())
+                            if case .connected(let version) = connection {
+                                Text("Pupload \(version)").font(.subheadline).foregroundStyle(Color.textSecondary)
+                            }
+                        }
                     }
                     InfoCard(symbol: "person", tint: .accentColor, title: "Account") {
                         Text("Signed in as \(session.username)").font(.body)
@@ -30,6 +38,17 @@ struct SignedInView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color.surfacePage)
+        .task(id: scenePhase) {
+            if scenePhase == .active { await model.checkSession() }
+        }
+    }
+
+    private var pill: StatusPill? {
+        switch connection {
+        case .connected: .init(text: "Connected", tone: .stateSuccess)
+        case .notReachable: .init(text: "Not reachable", tone: .stateWarning)
+        case nil: nil
+        }
     }
 }
 
@@ -37,6 +56,7 @@ private struct InfoCard<Content: View>: View {
     let symbol: String
     let tint: Color
     let title: String
+    var pill: StatusPill?
     @ViewBuilder let content: Content
 
     @ScaledMetric private var badgeSize = 28.0
@@ -50,7 +70,11 @@ private struct InfoCard<Content: View>: View {
                     .frame(width: badgeSize, height: badgeSize)
                     .background(tint.opacity(0.15), in: .circle)
                     .accessibilityHidden(true)
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                ViewThatFits(in: .horizontal) {
+                    HStack { heading; Spacer(minLength: 8); if let pill { pill } }
+                    VStack(alignment: .leading) { heading; if let pill { pill } }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: badgeSize)
             content
@@ -59,8 +83,35 @@ private struct InfoCard<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.surfacePanel, in: .rect(cornerRadius: 26))
     }
+
+    private var heading: some View {
+        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+    }
 }
 
-#Preview {
-    SignedInView(session: SavedSession(origin: "http://192.168.1.20:7875", token: "token", username: "alex", deviceId: 1, deviceName: "Work iPhone"))
+private struct StatusPill: View {
+    let text: String
+    let tone: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(tone).frame(width: 6, height: 6)
+            Text(text).font(.footnote.weight(.semibold)).foregroundStyle(tone)
+        }
+        .padding(.init(top: 1, leading: 9, bottom: 1, trailing: 9))
+        .background(tone.opacity(0.15), in: .capsule)
+        .fixedSize()
+    }
+}
+
+private let alexSession = SavedSession(origin: "http://192.168.1.20:7875", token: "token", username: "alex", deviceId: 1, deviceName: "Work iPhone")
+
+#Preview("Connected") {
+    SignedInView(session: alexSession, connection: .connected(version: "2026.11.3"))
+        .environment(AppModel(sessionStore: KeychainSessionStore()))
+}
+
+#Preview("Not reachable") {
+    SignedInView(session: alexSession, connection: .notReachable)
+        .environment(AppModel(sessionStore: KeychainSessionStore()))
 }

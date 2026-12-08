@@ -9,7 +9,7 @@ struct PuploadApp: App {
             Group {
                 switch model.phase {
                 case .setup: SetupView()
-                case .signedIn(let session): SignedInView(session: session)
+                case .signedIn(let session): SignedInView(session: session, connection: model.connection)
                 }
             }
             .environment(model)
