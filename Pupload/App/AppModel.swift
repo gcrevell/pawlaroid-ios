@@ -20,7 +20,17 @@ final class AppModel {
         }
     }
 
-    static let defaultAddressHelp = "The address you open Pupload at in a browser."
+    struct AddressHelp: Equatable {
+        var origin: String?
+        var isLocal = false
+
+        var lead: String {
+            guard origin != nil else { return "The address you open Pupload at in a browser." }
+            return isLocal ? "A local address, so Pupload will use " : "Pupload will use "
+        }
+
+        var text: String { lead + (origin ?? "") }
+    }
 
     var phase = Phase.setup
     var address = ""
@@ -41,10 +51,9 @@ final class AppModel {
         step == .server && !isChecking && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    var addressHelp: String {
-        guard let server = try? ServerAddress(address) else { return Self.defaultAddressHelp }
-        let use = "Pupload will use \(server.origin)"
-        return server.origin.hasPrefix("http://") ? "A local address, so " + use : use
+    var addressHelp: AddressHelp {
+        guard let server = try? ServerAddress(address) else { return AddressHelp() }
+        return AddressHelp(origin: server.origin, isLocal: server.origin.hasPrefix("http://"))
     }
 
     func checkServer() async {

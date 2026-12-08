@@ -8,8 +8,7 @@ struct ServerCard: View {
         @Bindable var model = model
         StepCard(step: 1, title: "Server", status: model.step == .server ? .open : .done, values: doneValues, change: model.change) {
             VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Address").font(.footnote.weight(.medium)).foregroundStyle(Color.textSecondary).accessibilityHidden(true)
+                FormField("Address", isFocused: $isFocused) {
                     TextField("Address", text: $model.address, prompt: Text("pi.local:7875").foregroundStyle(Color.textMuted))
                         .keyboardType(.URL)
                         .textContentType(.URL)
@@ -17,16 +16,13 @@ struct ServerCard: View {
                         .autocorrectionDisabled()
                         .submitLabel(.go)
                         .onSubmit { if model.canCheck { Task { await model.checkServer() } } }
-                        .focused($isFocused)
-                        .accessibilityHint(model.addressHelp)
+                        .accessibilityHint(model.addressHelp.text)
+                } accessory: {
+                    if !model.address.isEmpty {
+                        ClearButton(text: $model.address, isFocused: $isFocused)
+                    }
                 }
-                .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 14))
-                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-                .background(.primary.opacity(0.08), in: .rect(cornerRadius: 14))
-                .contentShape(.rect)
-                .onTapGesture { isFocused = true }
-                Text(model.addressHelp).font(.footnote).foregroundStyle(Color.textMuted).padding(.horizontal, 4)
-                    .accessibilityHidden(true)
+                AddressHelpLine(help: model.addressHelp)
             }
         }
     }
@@ -34,5 +30,28 @@ struct ServerCard: View {
     private var doneValues: [Text] {
         guard let checked = model.checkedServer else { return [] }
         return [Text("\(Text(checked.shownAddress).monospaced()) · Pupload \(checked.info.version)")]
+    }
+}
+
+private struct AddressHelpLine: View {
+    let help: AppModel.AddressHelp
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if help.isLocal {
+                Image(systemName: "house").accessibilityHidden(true)
+            }
+            sentence
+        }
+        .font(.footnote)
+        .foregroundStyle(Color.textMuted)
+        .padding(.horizontal, 4)
+        .accessibilityHidden(true)
+    }
+
+    private var sentence: Text {
+        guard let origin = help.origin else { return Text(help.text) }
+        let unbroken = origin.replacing("//", with: "//\u{2060}")  // keeps the URL from breaking after the slashes
+        return Text("\(help.lead)\(Text(unbroken).monospaced().fontWeight(.semibold).foregroundStyle(Color.textSecondary))")
     }
 }

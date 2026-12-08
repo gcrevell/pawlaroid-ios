@@ -16,5 +16,6 @@ extension Color {
     static let surfacePanel = Color(light: 0xFFFFFF, dark: 0x252529)
     static let accentDeep = Color(light: 0x7209B7, dark: 0x7209B7)
     static let textOnAccent = Color(light: 0xEEEDF9, dark: 0xEEEDF9)
+    static let focusedLabel = Color(light: 0x7209B7, dark: 0xBAB8CC)
     static let textMuted = Color(light: 0x6B6880, dark: 0x8E87B0)
 }
