@@ -3,8 +3,8 @@ import Observation
 
 @MainActor @Observable
 final class AppModel {
-    enum Phase {
-        case setup
+    enum Phase: Equatable {
+        case setup, signedIn(SavedSession)
     }
 
     enum Step: Int {
@@ -83,7 +83,7 @@ final class AppModel {
         }
     }
 
-    var phase = Phase.setup
+    var phase: Phase
     var address = "" {
         didSet { if address != oldValue { serverProblem = nil } }
     }
@@ -91,10 +91,13 @@ final class AppModel {
     private(set) var checkedServer: CheckedServer?
     private(set) var serverProblem: ServerProblem?
 
+    let sessionStore: any SessionStore
     private let makeClient: @Sendable (URL) -> any ServerAPI
 
-    init(makeClient: @escaping @Sendable (URL) -> any ServerAPI = { APIClient(origin: $0) }) {
+    init(sessionStore: any SessionStore, makeClient: @escaping @Sendable (URL) -> any ServerAPI = { APIClient(origin: $0) }) {
+        self.sessionStore = sessionStore
         self.makeClient = makeClient
+        phase = (try? sessionStore.read()).map(Phase.signedIn) ?? .setup
     }
 
     var step: Step {

@@ -17,5 +17,7 @@ extension Color {
     static let accentDeep = Color(light: 0x7209B7, dark: 0x7209B7)
     static let textOnAccent = Color(light: 0xEEEDF9, dark: 0xEEEDF9)
     static let focusedLabel = Color(light: 0x7209B7, dark: 0xBAB8CC)
+    static let syntaxCyan = Color(light: 0x00709C, dark: 0x00DDF4)
+    static let syntaxTeal = Color(light: 0x00756D, dark: 0x06BBA1)
     static let textMuted = Color(light: 0x6B6880, dark: 0x8E87B0)
 }

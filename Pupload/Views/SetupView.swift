@@ -9,7 +9,7 @@ struct SetupView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                hero
+                Hero(subtitle: "Connect this \(deviceName) to your Pupload server to back up its photos.")
                 VStack(spacing: 12) {
                     ServerCard()
                     AccountCard()
@@ -58,12 +58,16 @@ struct SetupView: View {
                 .accessibilityValue(model.isChecking ? "Checking" : "")
         }
     }
+}
 
-    private var hero: some View {
+struct Hero: View {
+    let subtitle: String
+
+    var body: some View {
         HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Pupload").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                Text("Connect this \(deviceName) to your Pupload server to back up its photos.")
+                Text(subtitle)
                     .font(.subheadline).foregroundStyle(Color.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -78,12 +82,12 @@ struct SetupView: View {
     }
 }
 
-private extension View {
+extension View {
     func readableColumn() -> some View {
         frame(maxWidth: 552).frame(maxWidth: .infinity)
     }
 }
 
 #Preview {
-    SetupView().environment(AppModel())
+    SetupView().environment(AppModel(sessionStore: KeychainSessionStore()))
 }
