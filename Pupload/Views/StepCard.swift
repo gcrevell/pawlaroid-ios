@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// One of Setup's numbered cards. It shows its `content` only while open, and Change only when
-/// given a `change` action. Put `.stepCardAnimation(value:)` on the stack holding the cards, so the
+/// One of Setup's numbered cards. It shows its `content` only while open or warning, and Change only
+/// when given a `change` action. A warning card is drawn like an open one, with Change where the aside
+/// goes. Put `.stepCardAnimation(value:)` on the stack holding the cards, so the
 /// ones below a card that collapses move with it.
 struct StepCard<Content: View>: View {
     enum Status {
-        case dimmed, open, done
+        case dimmed, open, warning, done
     }
 
     let step: Int
@@ -22,7 +23,7 @@ struct StepCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if status == .done { summary } else { header }
-            if status == .open { content }
+            if status == .open || status == .warning { content }
         }
         .padding(insets)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -33,7 +34,7 @@ struct StepCard<Content: View>: View {
     private var insets: EdgeInsets {
         switch status {
         case .dimmed: .init(top: 15, leading: 16, bottom: 15, trailing: 16)
-        case .open: .init(top: 12, leading: 16, bottom: 16, trailing: 16)
+        case .open, .warning: .init(top: 12, leading: 16, bottom: 16, trailing: 16)
         case .done: .init(top: 11, leading: 16, bottom: 12, trailing: 16)
         }
     }
@@ -42,8 +43,8 @@ struct StepCard<Content: View>: View {
         HStack(spacing: 10) {
             badge
             ViewThatFits(in: .horizontal) {
-                HStack { heading(.headline); Spacer(minLength: 8); asideText }
-                VStack(alignment: .leading) { heading(.headline); asideText }
+                HStack { heading(.headline); Spacer(minLength: 8); trailing }
+                VStack(alignment: .leading) { heading(.headline); trailing }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -74,7 +75,7 @@ struct StepCard<Content: View>: View {
     private var headingColor: Color {
         switch status {
         case .dimmed: .textSecondary
-        case .open: .primary
+        case .open, .warning: .primary
         case .done: .textMuted
         }
     }
@@ -83,22 +84,24 @@ struct StepCard<Content: View>: View {
         Text(title)
             .font(font)
             .foregroundStyle(headingColor)
-            .accessibilityLabel("Step \(step) of \(stepCount), \(title)\(status == .done ? ", Done" : "")")
+            .accessibilityLabel("Step \(step) of \(stepCount), \(title)\(status == .done ? ", Done" : status == .warning ? ", Needs attention" : "")")
             .accessibilityAddTraits(.isHeader)
     }
 
-    @ViewBuilder private var asideText: some View {
-        if let aside {
+    @ViewBuilder private var trailing: some View {
+        if status == .warning {
+            changeButton
+        } else if let aside {
             Text(aside).font(.subheadline).foregroundStyle(Color.textMuted)
         }
     }
 
     private var badge: some View {
         Group {
-            if status == .done {
-                Image(systemName: "checkmark")
-            } else {
-                Text("\(step)").monospacedDigit()
+            switch status {
+            case .done: Image(systemName: "checkmark")
+            case .warning: Image(systemName: "exclamationmark.triangle")
+            default: Text("\(step)").monospacedDigit()
             }
         }
         .font(.subheadline.bold())
@@ -112,6 +115,7 @@ struct StepCard<Content: View>: View {
         switch status {
         case .dimmed: (.textMuted, .primary.opacity(0.08))
         case .open: (.textOnAccent, .accentDeep)
+        case .warning: (.stateWarning, .stateWarning.opacity(0.15))
         case .done: (.stateSuccess, .stateSuccess.opacity(0.15))
         }
     }
@@ -137,6 +141,9 @@ private let address = Text("\(Text("192.168.1.20:7875").monospaced()) · Pupload
 #Preview("Each state") {
     VStack(spacing: 12) {
         StepCard(step: 1, title: "Server", status: .done, values: [address], change: {}) {}
+        StepCard(step: 1, title: "Server", status: .warning, values: [address], change: {}) {
+            Callout(.warning, title: "Pupload needs its first account", message: "Use the setup code from the server's log.")
+        }
         StepCard(step: 2, title: "Account", status: .open) {
             Text("Username").foregroundStyle(Color.textSecondary).padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -8,7 +8,7 @@ final class AppModel {
     }
 
     enum Step: Int {
-        case server = 1, account
+        case server = 1, noAccounts, account
     }
 
     struct CheckedServer: Equatable {
@@ -104,11 +104,12 @@ final class AppModel {
     }
 
     var step: Step {
-        checkedServer == nil ? .server : .account
+        guard let checkedServer else { return .server }
+        return checkedServer.info.setupNeeded ? .noAccounts : .account
     }
 
     var canCheck: Bool {
-        step == .server && !isChecking && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        step != .account && !isChecking && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var addressHelp: AddressHelp {
@@ -118,6 +119,7 @@ final class AppModel {
 
     func checkServer() async {
         guard !isChecking else { return }
+        let before = checkedServer
         serverProblem = nil
         let typed = address
         let server: ServerAddress
@@ -136,15 +138,16 @@ final class AppModel {
         do {
             info = try await makeClient(origin, nil).info()
         } catch {
-            guard typed == address else { return }
+            guard typed == address, checkedServer == before else { return }
             switch error {
-            case is CancellationError: break
+            case is CancellationError: return
             case APIError.unreachable: serverProblem = .unreachable(isLocal: server.isLocal)
             default: serverProblem = .notPupload
             }
+            checkedServer = nil
             return
         }
-        guard !info.setupNeeded, typed == address else { return }
+        guard typed == address, checkedServer == before else { return }
         checkedServer = CheckedServer(address: server, info: info)
     }
 

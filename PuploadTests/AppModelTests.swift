@@ -106,8 +106,11 @@ private final class WaitingServer: InfoOnlyServer, Sendable {
     private let signal: AsyncStream<Void>.Continuation
     private let asked = Mutex<[URL]>([])
     private let waiting = Mutex<CheckedContinuation<ServerInfo, any Error>?>(nil)
+    private let firstAnswer: ServerInfo?
+    private let calls = Mutex(0)
 
-    init() {
+    init(firstAnswer: ServerInfo? = nil) {
+        self.firstAnswer = firstAnswer
         (infoWasCalled, signal) = AsyncStream.makeStream()
     }
 
@@ -119,7 +122,8 @@ private final class WaitingServer: InfoOnlyServer, Sendable {
     }
 
     func info() async throws -> ServerInfo {
-        try await withCheckedThrowingContinuation { continuation in
+        if let firstAnswer, calls.withLock({ $0 += 1; return $0 }) == 1 { return firstAnswer }
+        return try await withCheckedThrowingContinuation { continuation in
             waiting.withLock { $0 = continuation }
             signal.yield()
         }
@@ -152,6 +156,8 @@ private final class AnswerSequence: InfoOnlyServer, Sendable {
         try answers.withLock { $0.removeFirst() }.get()
     }
 }
+
+private let noAccounts = ServerInfo(version: "2026.11.3", setupNeeded: true)
 
 @MainActor
 struct AppModelTests {
@@ -220,9 +226,8 @@ struct AppModelTests {
         #expect(model.canCheck)
     }
 
-    @Test("A failure, a server with no accounts and a refused address leave card 1 open", arguments: [
+    @Test("A failure and a refused address leave card 1 open", arguments: [
         ("an error", "192.168.1.20:7875", .failure(APIError.unreachable), 1, .unreachable(isLocal: true)),
-        ("setupNeeded", "192.168.1.20:7875", .success(ServerInfo(version: "2026.11.3", setupNeeded: true)), 1, nil),
         ("a refused address", "http://pi.lan", .success(pupload), 0, .refused(.plainHTTPNotLocal(host: "pi.lan"))),
     ] as [(String, String, Result<ServerInfo, any Error>, Int, AppModel.ServerProblem?)])
     func failuresLeaveCardOneOpen(
@@ -407,5 +412,70 @@ struct AppModelTests {
         #expect(model.checkedServer == nil)
         #expect(!model.isChecking)
         #expect(model.address == "192.168.1.21:7875")
+    }
+
+    @Test("A server with no accounts keeps its address and version, and card 2 stays dimmed")
+    func setupNeededShowsNoAccounts() async {
+        let model = model(using: FakeServer(.success(noAccounts)))
+        await model.checkServer()
+        #expect(model.step == .noAccounts)
+        #expect(model.step != .account)
+        #expect(model.checkedServer?.info == noAccounts)
+        #expect(model.checkedServer?.shownAddress == "192.168.1.20:7875")
+        #expect(model.serverProblem == nil)
+        #expect(model.canCheck)
+    }
+
+    @Test("Check again opens card 2 once the server has an account")
+    func checkAgainOpensCardTwo() async {
+        let server = FakeServer(.success(noAccounts))
+        let model = model(using: server)
+        await model.checkServer()
+        server.answers.info = .success(pupload)
+        await model.checkServer()
+        #expect(model.step == .account)
+        #expect(server.calls.info == 2)
+        #expect(server.calls.clients.map(\.origin) == Array(repeating: URL(string: "http://192.168.1.20:7875")!, count: 2))
+    }
+
+    @Test("Check again with no account yet stays on the warning")
+    func checkAgainStaysWithoutAccounts() async {
+        let server = FakeServer(.success(noAccounts))
+        let model = model(using: server)
+        await model.checkServer()
+        await model.checkServer()
+        #expect(model.step == .noAccounts)
+        #expect(server.calls.info == 2)
+    }
+
+    @Test("A failed Check again reopens card 1 with the problem")
+    func failedCheckAgainReopensCardOne() async {
+        let server = FakeServer(.success(noAccounts))
+        let model = model(using: server)
+        await model.checkServer()
+        server.answers.info = .failure(APIError.unreachable)
+        await model.checkServer()
+        #expect(model.step == .server)
+        #expect(model.checkedServer == nil)
+        #expect(model.serverProblem == .unreachable(isLocal: true))
+    }
+
+    @Test("Change while Check again is waiting drops the answer", .timeLimit(.minutes(1)))
+    func changeDuringCheckAgain() async {
+        let server = WaitingServer(firstAnswer: noAccounts)
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        model.address = "192.168.1.20:7875"
+        var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
+        await model.checkServer()
+        #expect(model.step == .noAccounts)
+
+        let again = Task { await model.checkServer() }
+        await infoWasCalled.next()
+        model.change()
+        server.answer(with: pupload)
+        await again.value
+
+        #expect(model.step == .server)
+        #expect(model.checkedServer == nil)
     }
 }

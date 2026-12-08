@@ -51,11 +51,16 @@ struct SetupView: View {
         if model.step == .account {
             Text("Sign in")
         } else {
-            Text("Check server")
-                .opacity(model.isChecking ? 0 : 1)
-                .overlay { if model.isChecking { ProgressView() } }
-                .accessibilityLabel("Check server")
-                .accessibilityValue(model.isChecking ? "Checking" : "")
+            let title = model.step == .noAccounts ? "Check again" : "Check server"
+            HStack(spacing: 8) {
+                if model.step == .noAccounts { Image(systemName: "arrow.clockwise").accessibilityHidden(true) }
+                Text(title)
+            }
+            .opacity(model.isChecking ? 0 : 1)
+            .overlay { if model.isChecking { ProgressView() } }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(title)
+            .accessibilityValue(model.isChecking ? "Checking" : "")
         }
     }
 }
