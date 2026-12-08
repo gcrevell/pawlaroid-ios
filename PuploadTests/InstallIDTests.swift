@@ -137,5 +137,6 @@ struct InstallIDTests {
 private struct SignOutServer: ServerAPI {
     func info() async throws -> ServerInfo { throw APIError.notPupload }
     func me() async throws -> User { throw APIError.notPupload }
+    func signIn(username: String, password: String, device: DeviceBody) async throws -> SignInAnswer { throw APIError.notPupload }
     func signOut() async throws {}
 }
