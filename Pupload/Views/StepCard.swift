@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// One of Setup's numbered cards. It shows its `content` only while open or warning, and Change only
-/// when given a `change` action. A warning card is drawn like an open one, with Change where the aside
-/// goes. Put `.stepCardAnimation(value:)` on the stack holding the cards, so the
-/// ones below a card that collapses move with it.
+/// One of Setup's numbered cards. It shows its `content` only while open, reached or warning, and
+/// Change only when given a `change` action. A warning card is drawn like an open one, with Change
+/// where the aside goes. A reached card is drawn like an open one with the plain accent badge, for a
+/// step filled in along with the current one. Put `.stepCardAnimation(value:)` on the stack holding
+/// the cards, so the ones below a card that collapses move with it.
 struct StepCard<Content: View>: View {
     enum Status {
-        case dimmed, open, warning, done
+        case dimmed, open, reached, warning, done
     }
 
     let step: Int
@@ -23,7 +24,7 @@ struct StepCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if status == .done { summary } else { header }
-            if status == .open || status == .warning { content }
+            if status == .open || status == .reached || status == .warning { content }
         }
         .padding(insets)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -34,7 +35,7 @@ struct StepCard<Content: View>: View {
     private var insets: EdgeInsets {
         switch status {
         case .dimmed: .init(top: 15, leading: 16, bottom: 15, trailing: 16)
-        case .open, .warning: .init(top: 12, leading: 16, bottom: 16, trailing: 16)
+        case .open, .reached, .warning: .init(top: 12, leading: 16, bottom: 16, trailing: 16)
         case .done: .init(top: 11, leading: 16, bottom: 12, trailing: 16)
         }
     }
@@ -75,7 +76,7 @@ struct StepCard<Content: View>: View {
     private var headingColor: Color {
         switch status {
         case .dimmed: .textSecondary
-        case .open, .warning: .primary
+        case .open, .reached, .warning: .primary
         case .done: .textMuted
         }
     }
@@ -115,6 +116,7 @@ struct StepCard<Content: View>: View {
         switch status {
         case .dimmed: (.textMuted, .primary.opacity(0.08))
         case .open: (.textOnAccent, .accentDeep)
+        case .reached: (.accentColor, .accentColor.opacity(0.1))
         case .warning: (.stateWarning, .stateWarning.opacity(0.15))
         case .done: (.stateSuccess, .stateSuccess.opacity(0.15))
         }
@@ -148,6 +150,9 @@ private let address = Text("\(Text("192.168.1.20:7875").monospaced()) · Pupload
             Text("Username").foregroundStyle(Color.textSecondary).padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.primary.opacity(0.08), in: .rect(cornerRadius: 14))
+        }
+        StepCard(step: 3, title: "This iPhone", status: .reached) {
+            Text("How this iPhone appears on the Devices page.").font(.footnote).foregroundStyle(Color.textMuted)
         }
         StepCard(step: 3, title: "This iPhone", aside: "Its name", status: .dimmed) {}
     }
