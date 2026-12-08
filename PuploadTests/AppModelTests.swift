@@ -53,11 +53,30 @@ private final class WaitingServer: ServerAPI, Sendable {
     }
 
     func answer(with info: ServerInfo) {
-        let continuation = waiting.withLock { state in
+        takeWaiting()?.resume(returning: info)
+    }
+
+    func fail(with error: any Error) {
+        takeWaiting()?.resume(throwing: error)
+    }
+
+    private func takeWaiting() -> CheckedContinuation<ServerInfo, any Error>? {
+        waiting.withLock { state in
             defer { state = nil }
             return state
         }
-        continuation?.resume(returning: info)
+    }
+}
+
+private final class AnswerSequence: ServerAPI, Sendable {
+    private let answers: Mutex<[Result<ServerInfo, any Error>]>
+
+    init(_ answers: [Result<ServerInfo, any Error>]) {
+        self.answers = Mutex(answers)
+    }
+
+    func info() async throws -> ServerInfo {
+        try answers.withLock { $0.removeFirst() }.get()
     }
 }
 
@@ -99,11 +118,13 @@ struct AppModelTests {
     }
 
     @Test("A failure, a server with no accounts and a refused address leave card 1 open", arguments: [
-        ("an error", "192.168.1.20:7875", Result<ServerInfo, any Error>.failure(APIError.unreachable), 1),
-        ("setupNeeded", "192.168.1.20:7875", .success(ServerInfo(version: "2026.11.3", setupNeeded: true)), 1),
-        ("a refused address", "http://pi.lan", .success(pupload), 0),
-    ])
-    func failuresLeaveCardOneOpen(_: String, address: String, answer: Result<ServerInfo, any Error>, clientsMade: Int) async {
+        ("an error", "192.168.1.20:7875", .failure(APIError.unreachable), 1, .unreachable(isLocal: true)),
+        ("setupNeeded", "192.168.1.20:7875", .success(ServerInfo(version: "2026.11.3", setupNeeded: true)), 1, nil),
+        ("a refused address", "http://pi.lan", .success(pupload), 0, .refused(.plainHTTPNotLocal(host: "pi.lan"))),
+    ] as [(String, String, Result<ServerInfo, any Error>, Int, AppModel.ServerProblem?)])
+    func failuresLeaveCardOneOpen(
+        _: String, address: String, answer: Result<ServerInfo, any Error>, clientsMade: Int, problem: AppModel.ServerProblem?
+    ) async {
         let server = FakeServer(answer)
         let model = model(using: server, typing: address)
         await model.checkServer()
@@ -111,6 +132,120 @@ struct AppModelTests {
         #expect(model.checkedServer == nil)
         #expect(!model.isChecking)
         #expect(server.origins.count == clientsMade)
+        #expect(server.infoCallCount == clientsMade)
+        #expect(model.serverProblem == problem)
+    }
+
+    @Test("An unreachable server's message mentions Local Network only for a local address", arguments: [
+        ("192.168.1.20:7875", true), ("https://192.168.1.20:7875", true), ("pupload.example.com", false),
+    ])
+    func unreachableMessage(address: String, isLocal: Bool) async throws {
+        let model = model(using: FakeServer(.failure(APIError.unreachable)), typing: address)
+        await model.checkServer()
+        let problem = try #require(model.serverProblem)
+        #expect(problem == .unreachable(isLocal: isLocal))
+        #expect(problem.message.contains("Local Network") == isLocal)
+    }
+
+    @Test("Any other error is a server that isn't a Pupload", arguments: [
+        APIError.notPupload, APIError.server(nil), URLError(.badServerResponse),
+    ] as [any Error])
+    func otherErrorsAreNotPupload(error: any Error) async {
+        let model = model(using: FakeServer(.failure(error)))
+        await model.checkServer()
+        #expect(model.serverProblem == .notPupload)
+    }
+
+    @Test("A canceled check shows no problem")
+    func canceledCheckShowsNothing() async {
+        let model = model(using: FakeServer(.failure(CancellationError())))
+        await model.checkServer()
+        #expect(model.serverProblem == nil)
+        #expect(model.step == .server)
+    }
+
+    @Test("A blank address shows no problem")
+    func blankAddressShowsNothing() async {
+        let model = model(using: FakeServer(), typing: "  ")
+        await model.checkServer()
+        #expect(model.serverProblem == nil)
+    }
+
+    @Test("Editing the address clears the problem, and so does clearing it")
+    func editingClearsProblem() async {
+        let model = model(using: FakeServer(.failure(APIError.unreachable)))
+        await model.checkServer()
+        #expect(model.serverProblem != nil)
+        model.address = "192.168.1.21:7875"
+        #expect(model.serverProblem == nil)
+
+        await model.checkServer()
+        #expect(model.serverProblem != nil)
+        model.address = ""
+        #expect(model.serverProblem == nil)
+    }
+
+    @Test("Setting the address to the text already there keeps the problem")
+    func unchangedAddressKeepsProblem() async {
+        let model = model(using: FakeServer(.failure(APIError.unreachable)))
+        await model.checkServer()
+        model.address = "192.168.1.20:7875"
+        #expect(model.serverProblem == .unreachable(isLocal: true))
+    }
+
+    @Test("A new check clears the old problem")
+    func newCheckClearsProblem() async {
+        let server = AnswerSequence([.failure(APIError.unreachable), .success(pupload)])
+        let model = AppModel { _ in server }
+        model.address = "192.168.1.20:7875"
+        await model.checkServer()
+        #expect(model.serverProblem == .unreachable(isLocal: true))
+        await model.checkServer()
+        #expect(model.serverProblem == nil)
+        #expect(model.step == .account)
+    }
+
+    @Test("A failure that arrives after the field changed shows no problem", .timeLimit(.minutes(1)))
+    func failureAfterFieldChanged() async {
+        let server = WaitingServer()
+        let model = AppModel(makeClient: server.makeClient(for:))
+        model.address = "192.168.1.20:7875"
+        var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
+
+        let check = Task { await model.checkServer() }
+        await infoWasCalled.next()
+        model.address = "192.168.1.21:7875"
+        server.fail(with: APIError.unreachable)
+        await check.value
+
+        #expect(model.serverProblem == nil)
+    }
+
+    @Test("Each problem's wording", arguments: [
+        (AppModel.ServerProblem.refused(.plainHTTPNotLocal(host: "pi.lan")), "Use https for pi.lan",
+         "Plain http only works for a local address, like 192.168.1.20 or pi.local. Use your Pi's IP address instead, or set up https.", "lock.open"),
+        (.refused(.path), "Leave out the path",
+         "Pupload needs only the server's address, like pi.local:7875 or pupload.example.com. Delete the path, like /devices, and anything after it.", nil),
+        (.refused(.query), "Leave out the query",
+         "Pupload needs only the server's address, like pi.local:7875 or pupload.example.com. Delete the ? and anything after it.", nil),
+        (.refused(.fragment), "Leave out the #",
+         "Pupload needs only the server's address, like pi.local:7875 or pupload.example.com. Delete the # and anything after it.", nil),
+        (.refused(.userInfo), "Leave out the username",
+         "Pupload needs only the server's address, like pi.local:7875 or pupload.example.com. Delete the name and @, and sign in on the next step.", nil),
+        (.refused(.unsupportedScheme), "Use http or https",
+         "Start the address with https://, or http:// for a local address, or leave that part out, like pi.local:7875.", nil),
+        (.refused(.invalid), "Check the address",
+         "This doesn't look like a server address. Type one like pi.local:7875, 192.168.1.20:7875 or pupload.example.com.", nil),
+        (.unreachable(isLocal: false), "Couldn't reach the server", "Check the address and your connection, then try again.", "wifi.exclamationmark"),
+        (.unreachable(isLocal: true), "Couldn't reach the server",
+         "Check the address and your connection, and that Local Network is on for Pupload in Settings. Then try again.", "wifi.exclamationmark"),
+        (.notPupload, "Not a Pupload server",
+         "This address doesn't answer like a Pupload server. Check the address and its port, then try again.", nil),
+    ] as [(AppModel.ServerProblem, String, String, String?)])
+    func wording(problem: AppModel.ServerProblem, title: String, message: String, systemImage: String?) {
+        #expect(problem.title == title)
+        #expect(problem.message == message)
+        #expect(problem.systemImage == systemImage)
     }
 
     @Test("The help line follows what's typed", arguments: [

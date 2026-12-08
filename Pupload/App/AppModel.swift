@@ -32,10 +32,64 @@ final class AppModel {
         var text: String { lead + (origin ?? "") }
     }
 
+    enum ServerProblem: Equatable {
+        case refused(ServerAddress.Refusal)
+        case unreachable(isLocal: Bool)
+        case notPupload
+
+        private static let addressOnly = "Pupload needs only the server's address, like pi.local:7875 or pupload.example.com."
+
+        var title: String {
+            switch self {
+            case .refused(.plainHTTPNotLocal(let host)): "Use https for \(host)"
+            case .refused(.path): "Leave out the path"
+            case .refused(.query): "Leave out the query"
+            case .refused(.fragment): "Leave out the #"
+            case .refused(.userInfo): "Leave out the username"
+            case .refused(.unsupportedScheme): "Use http or https"
+            case .refused(.invalid), .refused(.empty): "Check the address"
+            case .unreachable: "Couldn't reach the server"
+            case .notPupload: "Not a Pupload server"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .refused(.plainHTTPNotLocal):
+                "Plain http only works for a local address, like 192.168.1.20 or pi.local. Use your Pi's IP address instead, or set up https."
+            case .refused(.path): "\(Self.addressOnly) Delete the path, like /devices, and anything after it."
+            case .refused(.query): "\(Self.addressOnly) Delete the ? and anything after it."
+            case .refused(.fragment): "\(Self.addressOnly) Delete the # and anything after it."
+            case .refused(.userInfo): "\(Self.addressOnly) Delete the name and @, and sign in on the next step."
+            case .refused(.unsupportedScheme):
+                "Start the address with https://, or http:// for a local address, or leave that part out, like pi.local:7875."
+            case .refused(.invalid), .refused(.empty):
+                "This doesn't look like a server address. Type one like pi.local:7875, 192.168.1.20:7875 or pupload.example.com."
+            case .unreachable(isLocal: false):
+                "Check the address and your connection, then try again."
+            case .unreachable(isLocal: true):
+                "Check the address and your connection, and that Local Network is on for Pupload in Settings. Then try again."
+            case .notPupload:
+                "This address doesn't answer like a Pupload server. Check the address and its port, then try again."
+            }
+        }
+
+        var systemImage: String? {
+            switch self {
+            case .refused(.plainHTTPNotLocal): "lock.open"
+            case .unreachable: "wifi.exclamationmark"
+            default: nil
+            }
+        }
+    }
+
     var phase = Phase.setup
-    var address = ""
+    var address = "" {
+        didSet { if address != oldValue { serverProblem = nil } }
+    }
     private(set) var isChecking = false
     private(set) var checkedServer: CheckedServer?
+    private(set) var serverProblem: ServerProblem?
 
     private let makeClient: @Sendable (URL) -> any ServerAPI
 
@@ -58,14 +112,33 @@ final class AppModel {
 
     func checkServer() async {
         guard !isChecking else { return }
+        serverProblem = nil
         let typed = address
-        guard let server = try? ServerAddress(typed) else { return }
+        let server: ServerAddress
+        do throws(ServerAddress.Refusal) {
+            server = try ServerAddress(typed)
+        } catch {
+            if error != .empty { serverProblem = .refused(error) }
+            return
+        }
         guard let origin = URL(string: server.origin) else {
             preconditionFailure("ServerAddress made the origin \(server.origin), which isn't a URL. Fix ServerAddress to refuse it.")
         }
         isChecking = true
         defer { isChecking = false }
-        guard let info = try? await makeClient(origin).info(), !info.setupNeeded, typed == address else { return }
+        let info: ServerInfo
+        do {
+            info = try await makeClient(origin).info()
+        } catch {
+            guard typed == address else { return }
+            switch error {
+            case is CancellationError: break
+            case APIError.unreachable: serverProblem = .unreachable(isLocal: server.isLocal)
+            default: serverProblem = .notPupload
+            }
+            return
+        }
+        guard !info.setupNeeded, typed == address else { return }
         checkedServer = CheckedServer(address: server, info: info)
     }
 

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SetupView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scrollPosition = ScrollPosition(idType: String.self)
     private let deviceName = DeviceModel.defaultName
 
     var body: some View {
@@ -22,6 +24,11 @@ struct SetupView: View {
             .readableColumn()
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollPosition($scrollPosition)
+        .onChange(of: model.serverProblem) {
+            guard model.serverProblem != nil else { return }
+            withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: ServerCard.problemID) }
+        }
         .safeAreaInset(edge: .bottom) {
             Button { Task { await model.checkServer() } } label: {
                 buttonLabel.font(.headline).frame(maxWidth: .infinity)

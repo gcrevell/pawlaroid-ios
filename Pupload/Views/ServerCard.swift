@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ServerCard: View {
+    static let problemID = "server-problem"
+
     @Environment(AppModel.self) private var model
     @FocusState private var isFocused: Bool
 
@@ -8,7 +10,7 @@ struct ServerCard: View {
         @Bindable var model = model
         StepCard(step: 1, title: "Server", status: model.step == .server ? .open : .done, values: doneValues, change: model.change) {
             VStack(alignment: .leading, spacing: 8) {
-                FormField("Address", isFocused: $isFocused) {
+                FormField("Address", isFocused: $isFocused, hasError: model.serverProblem != nil) {
                     TextField("Address", text: $model.address, prompt: Text("pi.local:7875").foregroundStyle(Color.textMuted))
                         .keyboardType(.URL)
                         .textContentType(.URL)
@@ -22,7 +24,13 @@ struct ServerCard: View {
                         ClearButton(text: $model.address, isFocused: $isFocused)
                     }
                 }
-                AddressHelpLine(help: model.addressHelp)
+                if let problem = model.serverProblem {
+                    Callout(.error, title: problem.title, message: problem.message, systemImage: problem.systemImage)
+                        .padding(.top, 2)
+                        .id(Self.problemID)
+                } else {
+                    AddressHelpLine(help: model.addressHelp)
+                }
             }
         }
     }
