@@ -12,6 +12,7 @@ extension Color {
     static let stateWarning = Color(light: 0x8F4F00, dark: 0xFCB100)
     static let textSecondary = Color(light: 0x4A4759, dark: 0xBAB8CC)
     static let stateSuccess = Color(light: 0x1B7A36, dark: 0x00DD8B)
+    static let surfacePage = Color(light: 0xF2F2F4, dark: 0x1C1C1F)
     static let surfacePanel = Color(light: 0xFFFFFF, dark: 0x252529)
     static let accentDeep = Color(light: 0x7209B7, dark: 0x7209B7)
     static let textOnAccent = Color(light: 0xEEEDF9, dark: 0xEEEDF9)

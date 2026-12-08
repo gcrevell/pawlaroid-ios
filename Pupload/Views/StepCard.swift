@@ -145,7 +145,7 @@ private let address = Text("\(Text("192.168.1.20:7875").monospaced()) · Pupload
         StepCard(step: 3, title: "This iPhone", aside: "Its name", status: .dimmed) {}
     }
     .padding(16)
-    .background(Color(light: 0xF2F2F4, dark: 0x1C1C1F))
+    .background(Color.surfacePage)
 }
 
 #Preview("Moving through the steps") {
@@ -166,5 +166,5 @@ private let address = Text("\(Text("192.168.1.20:7875").monospaced()) · Pupload
     .stepCardAnimation(value: current)
     .padding(16)
     .frame(maxHeight: .infinity, alignment: .top)
-    .background(Color(light: 0xF2F2F4, dark: 0x1C1C1F))
+    .background(Color.surfacePage)
 }

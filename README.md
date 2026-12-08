@@ -1,8 +1,8 @@
 # Pupload for iOS
 
-The iPhone and iPad app for [Pupload](https://github.com/gcrevell/pupload-server), which backs up your iCloud photos to your own server. For now it's an empty SwiftUI app that shows "Hello, world!".
+The iPhone and iPad app for [Pupload](https://github.com/gcrevell/pupload-server), which backs up your iCloud photos to your own server. For now it's the Setup page, which lays out the three steps to connect to a server: its address, your account and this device's name. Checking the server isn't wired up yet.
 
-<img src="docs/hello-world.png" width="250" alt="Pupload showing Hello, world!">
+<img src="docs/setup.png" width="250" alt="Pupload's Setup page on an iPhone 18 Pro Max, with an empty Address field and the Check server button turned off">
 
 ## Requirements
 
