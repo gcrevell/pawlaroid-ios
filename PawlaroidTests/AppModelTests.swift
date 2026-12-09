@@ -212,6 +212,27 @@ private final class AnswerSequence: InfoOnlyServer, Sendable {
     }
 }
 
+private final class FakePhotoReader: Sendable {
+    private let interruption = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
+    private let photos = Mutex<[Data]>([])
+
+    var reads: [Data] { photos.withLock { $0 } }
+
+    func interruptFirstRead(with work: @escaping @MainActor @Sendable () async -> Void) {
+        interruption.withLock { $0 = work }
+    }
+
+    func read(_ photo: Data) async throws(PairLink.Refusal) -> PairLink? {
+        photos.withLock { $0.append(photo) }
+        await interruption.withLock { $0.take() }?()
+        return try QRCodeReader.pairLink(in: [String(decoding: photo, as: UTF8.self)])
+    }
+}
+
+private let noQRCode = Data("no code here".utf8)
+private let photoOfNewerLink = Data("pawlaroid://pair?server=http%3A%2F%2F192.168.1.21%3A7875&code=AAAA-BBBB-CCCC".utf8)
+private let photoOfLinkWithoutCode = Data("pawlaroid://pair?server=http%3A%2F%2F192.168.1.20%3A7875".utf8)
+
 private let noAccounts = ServerInfo(version: "2026.11.3", setupNeeded: true)
 
 @MainActor
@@ -1796,6 +1817,134 @@ struct AppModelTests {
         #expect(model.pairingLink == nil)
         #expect(model.step == .server)
         #expect(server.calls.signOut == 1)
+    }
+
+    private func photoModel(_ reader: FakePhotoReader, checkingServer: Bool = true) async -> AppModel {
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: FakeServer().makeClient(for:token:), readPairLink: reader.read)
+        guard checkingServer else { return model }
+        model.address = "192.168.1.20:7875"
+        await model.checkServer()
+        model.signInMethod = .qrCode
+        return model
+    }
+
+    @Test("A photo of the example link opens Pairing details with its server and code", .timeLimit(.minutes(1)))
+    func photoOfLinkOpensPairingDetails() async throws {
+        let model = await photoModel(FakePhotoReader())
+        model.deviceName = "Work iPhone"
+        await model.readPhoto(Data(exampleLink.absoluteString.utf8))
+        let link = try #require(model.pairingLink)
+        #expect(link.server.origin == "http://192.168.1.20:7875")
+        #expect(link.code.value == "7KQ2M9XDPL4R")
+        #expect(model.phase == .setup)
+        #expect(model.step == .server)
+        #expect(model.deviceName == "Work iPhone")
+        #expect(model.unreadablePhoto == nil)
+        #expect(model.linkProblem == nil)
+    }
+
+    @Test("A photo with no pairing link is kept to show, and a photo of a link replaces it", .timeLimit(.minutes(1)))
+    func photoWithoutLink() async {
+        let model = await photoModel(FakePhotoReader())
+        await model.readPhoto(noQRCode)
+        #expect(model.unreadablePhoto == noQRCode)
+        #expect(model.pairingLink == nil)
+        #expect(model.linkProblem == nil)
+        #expect(model.step == .account)
+        let other = Data("not a link either".utf8)
+        await model.readPhoto(other)
+        #expect(model.unreadablePhoto == other)
+    }
+
+    @Test("A photo of a link that can't be used shows its problem, as an opened link does", .timeLimit(.minutes(1)))
+    func photoOfBadLink() async {
+        let model = await photoModel(FakePhotoReader())
+        await model.readPhoto(noQRCode)
+        await model.readPhoto(Data(plainHTTPLink.absoluteString.utf8))
+        #expect(model.linkProblem == .server(.plainHTTPNotLocal(host: "pi.lan")))
+        #expect(model.unreadablePhoto == nil)
+        #expect(model.pairingLink == nil)
+        await model.readPhoto(noQRCode)
+        #expect(model.linkProblem == nil)
+    }
+
+    @Test("A link clears the photo and drops a read in flight, even with no server checked", .timeLimit(.minutes(1)))
+    func linkWithNoServerChecked() async {
+        let reader = FakePhotoReader()
+        let model = await photoModel(reader, checkingServer: false)
+        await model.readPhoto(noQRCode)
+        await model.open(exampleLink)
+        #expect(model.unreadablePhoto == nil)
+        model.cancelPairing()
+        reader.interruptFirstRead { await model.open(self.exampleLink) }
+        await model.readPhoto(noQRCode)
+        #expect(model.unreadablePhoto == nil)
+        #expect(model.pairingLink?.server.origin == "http://192.168.1.20:7875")
+    }
+
+    @Test("A photo is ignored while signed in or on Confirm pairing", .timeLimit(.minutes(1)), arguments: [true, false])
+    func photoIgnoredOffSetup(signedIn: Bool) async {
+        let reader = FakePhotoReader()
+        let model = AppModel(sessionStore: FakeSessionStore(), readPairLink: reader.read)
+        model.phase = signedIn ? .signedIn(alex) : confirming
+        await model.readPhoto(Data(exampleLink.absoluteString.utf8))
+        await model.readPhoto(noQRCode)
+        #expect(reader.reads.isEmpty)
+        #expect(model.pairingLink == nil)
+        #expect(model.unreadablePhoto == nil)
+        #expect(model.phase == (signedIn ? .signedIn(alex) : confirming))
+    }
+
+    @Test("A photo that shows no code is cleared by the next photo, typing the code, a link, Change, Password or another phase", .timeLimit(.minutes(1)), arguments: [
+        "link photo", "bad photo", "type the code", "link", "bad link", "change", "password", "phase",
+    ])
+    func unreadablePhotoIsCleared(by action: String) async {
+        let model = await photoModel(FakePhotoReader())
+        await model.readPhoto(noQRCode)
+        #expect(model.unreadablePhoto != nil)
+        switch action {
+        case "link photo": await model.readPhoto(Data(exampleLink.absoluteString.utf8))
+        case "bad photo": await model.readPhoto(Data(plainHTTPLink.absoluteString.utf8))
+        case "type the code": model.typeCode()
+        case "link": await model.open(exampleLink)
+        case "bad link": await model.open(plainHTTPLink)
+        case "change": model.change()
+        case "password": model.signInMethod = .password
+        default: model.phase = .signedIn(alex)
+        }
+        #expect(model.unreadablePhoto == nil)
+    }
+
+    @Test("A read that finishes after something else changed the page is dropped", .timeLimit(.minutes(1)), arguments: [
+        "link", "bad link", "type the code", "change", "phase", "photo",
+    ], [
+        photoOfNewerLink, photoOfLinkWithoutCode, noQRCode,
+    ])
+    func staleRead(interruption: String, photo slow: Data) async {
+        let reader = FakePhotoReader()
+        let model = await photoModel(reader)
+        reader.interruptFirstRead {
+            switch interruption {
+            case "link": await model.open(self.exampleLink)
+            case "bad link": await model.open(self.plainHTTPLink)
+            case "type the code": model.typeCode()
+            case "change": model.change()
+            case "phase": model.phase = .signedIn(alex)
+            default: await model.readPhoto(photoOfNewerLink)
+            }
+        }
+        await model.readPhoto(slow)
+        #expect(model.unreadablePhoto == nil)
+        switch interruption {
+        case "link": #expect(model.pairingLink?.server.origin == "http://192.168.1.20:7875")
+        case "photo": #expect(model.pairingLink?.server.origin == "http://192.168.1.21:7875")
+        case "bad link": #expect(model.linkProblem == .server(.plainHTTPNotLocal(host: "pi.lan")))
+        case "type the code": #expect(model.isTypingCode)
+        case "change": #expect(model.step == .server)
+        default: #expect(model.phase == .signedIn(alex))
+        }
+        if interruption != "link", interruption != "photo" { #expect(model.pairingLink == nil) }
+        if interruption != "bad link" { #expect(model.linkProblem == nil) }
     }
 
     @Test("Each refusal's reason ends with what to do", arguments: [

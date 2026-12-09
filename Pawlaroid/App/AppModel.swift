@@ -104,6 +104,7 @@ final class AppModel {
             guard phase != oldValue else { return }
             saveFailed = false
             linkProblem = nil
+            forgetPhoto()
             replacingLink = nil
             if phase != .setup { pairingLink = nil }
         }
@@ -129,13 +130,19 @@ final class AppModel {
     private(set) var pairingLink: PairLink?
     private(set) var replacingLink: PairLink?
     private(set) var linkProblem: PairLink.Refusal?
+    private(set) var unreadablePhoto: Data?
+    private var photoAttempt: UUID?
     private(set) var connection: Connection?
     private(set) var saveFailed = false
     var username = ""
     var password = ""
     var deviceName = DeviceModel.defaultName
     var signInMethod = SignInMethod.password {
-        didSet { if signInMethod == .password { stopTypingCode() } }
+        didSet {
+            guard signInMethod == .password else { return }
+            stopTypingCode()
+            forgetPhoto()
+        }
     }
     var pairingCode = "" {
         didSet { if pairingCode != oldValue { pairingCodeProblem = nil } }
@@ -150,15 +157,18 @@ final class AppModel {
     let sessionStore: any SessionStore
     private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
     private let installID: @Sendable () throws -> String
+    private let readPairLink: @Sendable (Data) async throws(PairLink.Refusal) -> PairLink?
 
     init(
         sessionStore: any SessionStore,
         makeClient: @escaping @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI = { APIClient(origin: $0, token: $1) },
-        installID: @escaping @Sendable () throws -> String = { try InstallID().read() }
+        installID: @escaping @Sendable () throws -> String = { try InstallID().read() },
+        readPairLink: @escaping @Sendable (Data) async throws(PairLink.Refusal) -> PairLink? = { try await QRCodeReader().pairLink(in: $0) }
     ) {
         self.sessionStore = sessionStore
         self.makeClient = makeClient
         self.installID = installID
+        self.readPairLink = readPairLink
         phase = (try? sessionStore.read()).map(Phase.signedIn) ?? .setup
     }
 
@@ -239,13 +249,12 @@ final class AppModel {
             link = opened
         } catch {
             switch phase {
-            case .setup:
-                if pairingLink != nil { endPairingAttempt() }
-                pairingLink = nil
-            case .signedIn: replacingLink = nil
+            case .setup: showLinkProblem(error)
+            case .signedIn:
+                replacingLink = nil
+                linkProblem = error
             case .confirmPairing: return
             }
-            linkProblem = error
             return
         }
         let unsaved: (any ServerAPI)?
@@ -257,15 +266,53 @@ final class AppModel {
         case .setup: unsaved = nil
         case .confirmPairing(let server, let answer): unsaved = unsavedClient(server, answer)
         }
+        showPairingDetails(link)
+        phase = .setup
+        try? await unsaved?.signOut()
+    }
+
+    func readPhoto(_ data: Data) async {
+        guard phase == .setup else { return }
+        let attempt = UUID()
+        photoAttempt = attempt
+        let link: PairLink?
+        do throws(PairLink.Refusal) {
+            link = try await readPairLink(data)
+        } catch {
+            if photoAttempt == attempt { showLinkProblem(error) }
+            return
+        }
+        guard photoAttempt == attempt else { return }
+        if let link {
+            showPairingDetails(link)
+        } else {
+            forgetPhoto()
+            linkProblem = nil
+            unreadablePhoto = data
+        }
+    }
+
+    private func showPairingDetails(_ link: PairLink) {
         address = ""
         password = ""
         checkAttempt = nil
         endPairingAttempt()
         checkedServer = nil
+        forgetPhoto()
         linkProblem = nil
         pairingLink = link
-        phase = .setup
-        try? await unsaved?.signOut()
+    }
+
+    private func showLinkProblem(_ problem: PairLink.Refusal) {
+        if pairingLink != nil { endPairingAttempt() }
+        pairingLink = nil
+        forgetPhoto()
+        linkProblem = problem
+    }
+
+    private func forgetPhoto() {
+        photoAttempt = nil
+        unreadablePhoto = nil
     }
 
     func cancelPairing() {
@@ -280,6 +327,7 @@ final class AppModel {
     }
 
     func typeCode() {
+        forgetPhoto()
         signInProblem = nil
         isTypingCode = true
     }
