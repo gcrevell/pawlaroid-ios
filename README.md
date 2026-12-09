@@ -51,7 +51,7 @@ A server on your home network usually has no certificate, so Pawlaroid connects 
 | A `.local` name, like `http://pi.local:7875` | ✅ Allowed | ✅ Allowed |
 | A name with no dots, like `http://pawlaroid:7875` | ✅ Allowed | ✅ Allowed |
 
-That matches Apple's docs, which say ATS doesn't apply to these addresses. The app keeps the key anyway, in case a later iOS starts checking them. The phone has to be on the same network as the server, with Pawlaroid allowed under **Settings › Privacy & Security › Local Network**. A `.local` name won't resolve over a VPN that doesn't carry Bonjour.
+That matches Apple's docs, which say ATS doesn't apply to these addresses. The app keeps the key anyway, since it's the one Apple's docs give for local addresses. The phone has to be on the same network as the server, with Pawlaroid allowed under **Settings › Privacy & Security › Local Network**. A `.local` name won't resolve over a VPN that doesn't carry Bonjour.
 
 ## Build and test a change
 
