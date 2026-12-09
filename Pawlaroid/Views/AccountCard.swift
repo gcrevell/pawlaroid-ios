@@ -33,10 +33,7 @@ struct AccountCard: View {
             codeField
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                CameraAppPicture()
-                Text("Open the Camera app and point it at the QR code on Pawlaroid's Devices page, then tap Open in Pawlaroid.")
-                    .font(.subheadline)
-                    .padding(.horizontal, 4)
+                if let photo = model.unreadablePhoto { noCode(photo) } else { howTo }
                 Button {
                     model.typeCode()
                 } label: {
@@ -45,6 +42,27 @@ struct AccountCard: View {
                 .buttonStyle(GrayCapsuleButtonStyle())
             }
         }
+    }
+
+    @ViewBuilder private var howTo: some View {
+        CameraAppPicture()
+        Text("Open the Camera app and point it at the QR code on Pawlaroid's Devices page, then tap Open in Pawlaroid.")
+            .font(.subheadline)
+            .padding(.horizontal, 4)
+        VStack(spacing: 6) {
+            QRPhotoPicker(title: "Choose a photo of the QR code")
+            Text("A screenshot of it works too.").font(.footnote).foregroundStyle(Color.textMuted)
+        }
+        .padding(.top, 2)
+    }
+
+    @ViewBuilder private func noCode(_ photo: Data) -> some View {
+        Callout(
+            .error, title: "No pairing code in this photo",
+            message: "Choose a photo or screenshot that shows the whole QR code, or type the code instead.", photo: photo
+        )
+        .id(model.unreadablePhotoCount)
+        QRPhotoPicker(title: "Choose another photo")
     }
 
     private var codeField: some View {

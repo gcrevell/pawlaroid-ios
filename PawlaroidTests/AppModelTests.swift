@@ -1854,6 +1854,8 @@ struct AppModelTests {
         let other = Data("not a link either".utf8)
         await model.readPhoto(other)
         #expect(model.unreadablePhoto == other)
+        await model.readPhoto(other)
+        #expect(model.unreadablePhotoCount == 3)
     }
 
     @Test("A photo of a link that can't be used shows its problem, as an opened link does", .timeLimit(.minutes(1)))

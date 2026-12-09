@@ -1,6 +1,6 @@
 # Pawlaroid for iOS
 
-The iPhone and iPad app for [Pawlaroid](https://github.com/gcrevell/pawlaroid-server), which backs up your iCloud photos to your own server. For now it connects to your server: the Setup page checks the server's address and signs in with your username and password, or with the pairing code the Devices page shows under its QR code. Scanning that QR code with the Camera app opens a `pawlaroid://pair` link, which fills in the server and code. A link that arrives while it's signed in asks before replacing the server. Once you confirm the server, Pawlaroid shows that it's signed in. Backing up photos comes later.
+The iPhone and iPad app for [Pawlaroid](https://github.com/gcrevell/pawlaroid-server), which backs up your iCloud photos to your own server. For now it connects to your server: the Setup page checks the server's address and signs in with your username and password, or with the pairing code the Devices page shows under its QR code. Scanning that QR code with the Camera app opens a `pawlaroid://pair` link, which fills in the server and code. So does choosing a photo or screenshot of the QR code, which Pawlaroid reads itself and which needs no access to your photo library. A link that arrives while it's signed in asks before replacing the server. Once you confirm the server, Pawlaroid shows that it's signed in. Backing up photos comes later.
 
 <img src="docs/setup.png" width="250" alt="Pawlaroid's Setup page on an iPhone 18 Pro Max, with an empty Address field and the Check server button turned off">
 
@@ -69,4 +69,4 @@ xcodebuild -project Pawlaroid.xcodeproj -scheme Pawlaroid \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' test
 ```
 
-Then run the app from Xcode on an iPhone and an iPad simulator, and check that each screen you changed looks right on both. What only a real phone shows (App Transport Security, the Local Network prompt, the Camera app) is checked by hand.
+Then run the app from Xcode on an iPhone and an iPad simulator, and check that each screen you changed looks right on both. What only a real phone shows (App Transport Security, the Local Network prompt, the Camera app, reading a QR code from a photo, which Vision can't do in the simulator) is checked by hand.
