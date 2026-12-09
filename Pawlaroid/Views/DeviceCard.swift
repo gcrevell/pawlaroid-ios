@@ -7,14 +7,17 @@ struct DeviceCard: View {
 
     var body: some View {
         let isReached = model.step == .account
-        StepCard(step: 3, title: "This \(defaultName)", aside: isReached ? nil : "Its name", status: isReached ? .reached : .dimmed) {
+        let isLink = model.pairingLink != nil
+        StepCard(step: 3, title: "This \(defaultName)", aside: isReached || isLink ? nil : "Its name", status: isLink ? .open : isReached ? .reached : .dimmed) {
             field
         }
     }
 
     private var field: some View {
         @Bindable var model = model
-        let help = "How this \(defaultName) appears on the Devices page."
+        let help = model.pairingLink == nil
+            ? "How this \(defaultName) appears on the Devices page."
+            : "Pairing adds this \(defaultName) to the Devices page with this name, so check it now."
         return VStack(alignment: .leading, spacing: 8) {
             FormField("Device name", isFocused: isFocused) {
                 TextField("", text: $model.deviceName)

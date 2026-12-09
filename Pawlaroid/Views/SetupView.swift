@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SetupView: View {
+    private static let linkProblemID = "link-problem"
+
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrollPosition = ScrollPosition(idType: String.self)
@@ -14,16 +16,25 @@ struct SetupView: View {
         ScrollView {
             VStack(spacing: 0) {
                 Hero(subtitle: "Connect this \(deviceName) to your Pawlaroid server to back up its photos.")
+                if let problem = model.linkProblem {
+                    Callout(.error, title: problem.title, message: problem.message, systemImage: "link")
+                        .padding(.init(top: 0, leading: 16, bottom: 12, trailing: 16))
+                        .id(Self.linkProblemID)
+                }
                 VStack(spacing: 12) {
-                    ServerCard()
-                    AccountCard(
-                        usernameFocused: $usernameFocused, passwordFocused: $passwordFocused,
-                        deviceNameFocused: $deviceNameFocused, codeFocused: $codeFocused
-                    )
+                    if let link = model.pairingLink {
+                        PairingDetailsCards(link: link)
+                    } else {
+                        ServerCard()
+                        AccountCard(
+                            usernameFocused: $usernameFocused, passwordFocused: $passwordFocused,
+                            deviceNameFocused: $deviceNameFocused, codeFocused: $codeFocused
+                        )
+                    }
                     DeviceCard(defaultName: deviceName, isFocused: $deviceNameFocused)
                 }
                 .padding(.horizontal, 16)
-                if model.step == .server {
+                if model.step == .server && model.pairingLink == nil {
                     Callout(.tip, message: "Have Pawlaroid's Devices page open? Point the Camera app at its QR code and Pawlaroid fills all of this in.", announces: false)
                         .padding(.top, 18)
                         .padding(.horizontal, 32)
@@ -35,6 +46,10 @@ struct SetupView: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollPosition($scrollPosition)
+        .onChange(of: model.linkProblem) {
+            guard model.linkProblem != nil else { return }
+            withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: Self.linkProblemID) }
+        }
         .onChange(of: model.serverProblem) {
             guard model.serverProblem != nil else { return }
             withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: ServerCard.problemID) }
@@ -48,14 +63,22 @@ struct SetupView: View {
         }
         .safeAreaInset(edge: .bottom) {
             if !hidesPinnedButton {
-                Button { Task { await pinnedAction() } } label: {
-                    buttonLabel.font(.headline).frame(maxWidth: .infinity)
+                VStack(spacing: 6) {
+                    Button { Task { await pinnedAction() } } label: {
+                        buttonLabel.font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.extraLarge)
+                    .tint(.accentDeep)
+                    .disabled(!canUsePinnedButton)
+                    if isLink {
+                        Button(action: model.cancelPairing) {
+                            Text("Cancel").font(.headline).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(.borderless)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.extraLarge)
-                .tint(.accentDeep)
-                .disabled(!canUsePinnedButton)
                 .padding(.horizontal, 16)
                 .padding(.top, 22)
                 .padding(.bottom, 10)
@@ -70,20 +93,28 @@ struct SetupView: View {
         model.step == .account && model.signInMethod == .qrCode && !model.isTypingCode
     }
 
+    private var isLink: Bool {
+        model.pairingLink != nil
+    }
+
     private var isPairing: Bool {
-        model.step == .account && model.isTypingCode
+        isLink || model.step == .account && model.isTypingCode
+    }
+
+    private var submits: Bool {
+        isLink || model.step == .account
     }
 
     private var canUsePinnedButton: Bool {
-        model.step == .account ? model.canSubmit : model.canCheck
+        submits ? model.canSubmit : model.canCheck
     }
 
     private func pinnedAction() async {
-        if model.step == .account { await model.submit() } else { await model.checkServer() }
+        if submits { await model.submit() } else { await model.checkServer() }
     }
 
     private var buttonLabel: some View {
-        let isSignIn = model.step == .account
+        let isSignIn = submits
         let title = isPairing ? "Pair" : isSignIn ? "Sign in" : model.step == .noAccounts ? "Check again" : "Check server"
         let isBusy = isSignIn ? model.isSigningIn : model.isChecking
         return HStack(spacing: 8) {

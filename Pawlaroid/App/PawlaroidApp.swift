@@ -17,6 +17,7 @@ struct PawlaroidApp: App {
                 }
             }
             .environment(model)
+            .onOpenURL { url in Task { await model.open(url) } }
         }
     }
 }
