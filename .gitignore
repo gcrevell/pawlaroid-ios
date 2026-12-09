@@ -27,3 +27,6 @@ Secrets.xcconfig
 
 # Local settings for scripts/testflight
 .env
+
+# From gcrevell/ios-template
+*.xcresult

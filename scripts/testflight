@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 # Archives an iOS app and uploads it to App Store Connect for TestFlight.
-# Shared by every iOS app: the copy in each app's scripts/ must match gcrevell/workflows' ios/testflight.
-# What differs per app is in scripts/testflight.conf next to it.
+#
+# Every iOS app keeps an exact copy of this file from gcrevell/ios-template. Change it there first, then
+# copy it into each app. `template-sync <repo> --ios` reports a copy that differs. What differs per app
+# goes in scripts/testflight.conf next to it.
+#
+# Version: a commit tagged vYYYY.M.N by the Version workflow uses its tag. On main, an untagged commit
+# stops the script. A branch uses the next number main hasn't used this month (UTC).
+# Build number: counts up from 1 for each version. Each upload is recorded as
+# refs/testflight/<version>/<build> in the clone, which its worktrees share, so a fresh clone starts at 1.
+#
 # Usage: [DEVELOPMENT_TEAM=<team ID>] [BUNDLE_ID=<bundle ID>] scripts/testflight [--dry-run]
 # Either variable can instead go in a gitignored .env at the top of the main checkout, as NAME=value lines.
+# Without DEVELOPMENT_TEAM, it uses the one team signed in to Xcode. Without BUNDLE_ID, the project's own.
 # --dry-run prints the version and build number it would upload, and stops there.
 set -euo pipefail
 

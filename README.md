@@ -37,7 +37,7 @@ It archives a Release build and uploads it. It picks the team and bundle ID the 
 
 A build of a commit that the Version workflow tagged `v2026.12.19` is version 2026.12.19. A build from a branch is the next version `main` hasn't used this month, 2026.12.20 in that case. Build numbers count up from 1 for each version, and the script records each upload under `refs/testflight/` in your clone. `scripts/testflight --dry-run` prints the version and build number without building anything.
 
-`scripts/testflight` is shared by all of gcrevell's iOS apps and must match `ios/testflight` in [gcrevell/workflows](https://github.com/gcrevell/workflows#iostestflight-upload-to-testflight), whose README explains the numbering in full. Change it there first. What's specific to Pawlaroid is in `scripts/testflight.conf`.
+`scripts/testflight` is shared by all of gcrevell's iOS apps, copied from the private `gcrevell/ios-template`, so change it there first. What's specific to Pawlaroid is in `scripts/testflight.conf`. The **TestFlight** action in `t3.json` runs it from [T3 Code](https://t3.codes).
 
 `scripts/build` picks between the two: on a branch it runs the app on your iPhone, and on `main` it asks whether to do that or upload to TestFlight. Pass `phone` or `testflight` to skip the question.
 
