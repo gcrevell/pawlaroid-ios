@@ -1,4 +1,4 @@
-# Sourced by the scripts that sign Pupload. Sets DEVELOPMENT_TEAM and the signing_settings to pass to xcodebuild.
+# Sourced by the scripts that sign Pawlaroid. Sets DEVELOPMENT_TEAM and the signing_settings to pass to xcodebuild.
 
 if [[ -z "${DEVELOPMENT_TEAM:-}" ]]; then
   teams="$(defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier 2>/dev/null |
@@ -11,6 +11,6 @@ if [[ -z "${DEVELOPMENT_TEAM:-}" ]]; then
 fi
 
 signing_settings=(DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM")
-if [[ -n "${PUPLOAD_BUNDLE_ID:-}" ]]; then
-  signing_settings+=(PRODUCT_BUNDLE_IDENTIFIER="$PUPLOAD_BUNDLE_ID")
+if [[ -n "${PAWLAROID_BUNDLE_ID:-}" ]]; then
+  signing_settings+=(PRODUCT_BUNDLE_IDENTIFIER="$PAWLAROID_BUNDLE_ID")
 fi
