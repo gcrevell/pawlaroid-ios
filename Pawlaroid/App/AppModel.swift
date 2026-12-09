@@ -92,12 +92,21 @@ final class AppModel {
     }
 
     var phase: Phase {
-        didSet { if phase != oldValue { saveFailed = false } }
+        didSet {
+            guard phase != oldValue else { return }
+            saveFailed = false
+            linkProblem = nil
+        }
     }
     var address = "" {
-        didSet { if address != oldValue { serverProblem = nil } }
+        didSet {
+            guard address != oldValue else { return }
+            serverProblem = nil
+            linkProblem = nil
+        }
     }
-    private(set) var isChecking = false
+    private var checkAttempt: UUID?
+    var isChecking: Bool { checkAttempt != nil }
     private(set) var checkedServer: CheckedServer? {
         didSet {
             guard checkedServer != oldValue else { return }
@@ -107,6 +116,8 @@ final class AppModel {
         }
     }
     private(set) var serverProblem: ServerProblem?
+    private(set) var pairingLink: PairLink?
+    private(set) var linkProblem: PairLink.Refusal?
     private(set) var connection: Connection?
     private(set) var saveFailed = false
     var username = ""
@@ -176,6 +187,7 @@ final class AppModel {
         guard !isChecking else { return }
         let before = checkedServer
         serverProblem = nil
+        linkProblem = nil
         let typed = address
         let server: ServerAddress
         do throws(ServerAddress.Refusal) {
@@ -187,13 +199,14 @@ final class AppModel {
         guard let origin = URL(string: server.origin) else {
             preconditionFailure("ServerAddress made the origin \(server.origin), which isn't a URL. Fix ServerAddress to refuse it.")
         }
-        isChecking = true
-        defer { isChecking = false }
+        let attempt = UUID()
+        checkAttempt = attempt
+        defer { if checkAttempt == attempt { checkAttempt = nil } }
         let info: ServerInfo
         do {
             info = try await makeClient(origin, nil).info()
         } catch {
-            guard typed == address, checkedServer == before else { return }
+            guard checkAttempt == attempt, typed == address, checkedServer == before else { return }
             switch error {
             case is CancellationError: return
             case APIError.unreachable: serverProblem = .unreachable(isLocal: server.isLocal)
@@ -202,12 +215,45 @@ final class AppModel {
             checkedServer = nil
             return
         }
-        guard typed == address, checkedServer == before else { return }
+        guard checkAttempt == attempt, typed == address, checkedServer == before else { return }
         checkedServer = CheckedServer(address: server, info: info)
     }
 
     func change() {
         checkedServer = nil
+    }
+
+    func open(_ url: URL) async {
+        let link: PairLink
+        do throws(PairLink.Refusal) {
+            guard let opened = try PairLink(url) else { return }
+            link = opened
+        } catch {
+            guard phase == .setup else { return }
+            pairingLink = nil
+            linkProblem = error
+            return
+        }
+        let unsaved: (any ServerAPI)?
+        switch phase {
+        case .signedIn: return
+        case .setup: unsaved = nil
+        case .confirmPairing(let server, let answer): unsaved = unsavedClient(server, answer)
+        }
+        address = ""
+        password = ""
+        checkAttempt = nil
+        signInAttempt = nil
+        checkedServer = nil
+        linkProblem = nil
+        pairingLink = link
+        phase = .setup
+        try? await unsaved?.signOut()
+    }
+
+    func cancelPairing() {
+        signInAttempt = nil
+        pairingLink = nil
     }
 
     func typeCode() {
@@ -307,6 +353,10 @@ final class AppModel {
         URL(string: session.origin).map { makeClient($0, session.token) }
     }
 
+    private func unsavedClient(_ server: CheckedServer, _ answer: SignInAnswer) -> (any ServerAPI)? {
+        URL(string: server.address.origin).map { makeClient($0, answer.token) }
+    }
+
     private func endSession(_ session: SavedSession) {
         try? sessionStore.delete()
         checkedServer = nil
@@ -340,7 +390,7 @@ final class AppModel {
 
     func decline() async {
         guard case .confirmPairing(let server, let answer) = phase else { return }
-        let client = URL(string: server.address.origin).map { makeClient($0, answer.token) }
+        let client = unsavedClient(server, answer)
         checkedServer = nil
         address = ""
         phase = .setup
