@@ -1478,13 +1478,95 @@ struct AppModelTests {
         #expect(model.deviceName == "Work iPhone")
     }
 
-    @Test("A link while signed in is ignored, whether it can be used or not", .timeLimit(.minutes(1)), arguments: [true, false])
-    func linkIgnoredWhileSignedIn(isGood: Bool) async {
-        let model = AppModel(sessionStore: FakeSessionStore(.success(alex)))
-        await model.open(isGood ? exampleLink : plainHTTPLink)
+    @Test("A link while signed in asks first, for the same server too, and the newest link replaces the pending one", .timeLimit(.minutes(1)))
+    func linkWhileSignedInAsks() async throws {
+        let server = FakeServer()
+        let model = signedInModel(server)
+        await model.open(exampleLink)
+        #expect(model.replacingLink?.server.origin == alex.origin)
+        let stale = try #require(model.replacingLink)
+        await model.open(newerLink)
+        #expect(model.replacingLink?.server.origin == "http://192.168.1.21:7875")
+        await model.replaceServer(stale)
+        #expect(server.calls.signOut == 0)
         #expect(model.phase == .signedIn(alex))
         #expect(model.pairingLink == nil)
+        #expect(server.calls.clients.isEmpty)
+    }
+
+    @Test("A link that can't be used while signed in shows its problem, drops a pending link and changes nothing", .timeLimit(.minutes(1)))
+    func badLinkWhileSignedIn() async {
+        let server = FakeServer()
+        let store = FakeSessionStore(.success(alex))
+        let model = signedInModel(server, store: store)
+        await model.open(newerLink)
+        await model.open(plainHTTPLink)
+        #expect(model.linkProblem == .server(.plainHTTPNotLocal(host: "pi.lan")))
+        #expect(model.replacingLink == nil)
+        #expect(model.phase == .signedIn(alex))
+        #expect(store.calls.deletes == 0)
+        #expect(server.calls.clients.isEmpty)
+        model.dismissLinkProblem()
         #expect(model.linkProblem == nil)
+        await model.open(plainHTTPLink)
+        await model.open(newerLink)
+        #expect(model.linkProblem == nil)
+        #expect(model.replacingLink != nil)
+    }
+
+    @Test("Cancel keeps the session and Signed in, drops the link, and Pair then does nothing", .timeLimit(.minutes(1)))
+    func keepServerLeavesSession() async throws {
+        let server = FakeServer()
+        let store = FakeSessionStore(.success(alex))
+        let model = signedInModel(server, store: store)
+        await model.open(exampleLink)
+        let link = try #require(model.replacingLink)
+        model.keepServer()
+        await model.replaceServer(link)
+        #expect(model.replacingLink == nil)
+        #expect(model.pairingLink == nil)
+        #expect(model.phase == .signedIn(alex))
+        #expect(store.calls.deletes == 0)
+        #expect(server.calls.signOut == 0)
+    }
+
+    @Test("Pair signs out of the current server, deletes the session even when the call fails, and shows Pairing details for the link", .timeLimit(.minutes(1)), arguments: [
+        .success(()), .failure(APIError.unreachable),
+    ] as [Result<Void, any Error>])
+    func replaceServerSignsOut(signOut: Result<Void, any Error>) async throws {
+        let server = FakeServer()
+        server.answers.signOut = signOut
+        let store = FakeSessionStore(.success(alex))
+        let model = signedInModel(server, store: store)
+        await model.open(newerLink)
+        let link = try #require(model.replacingLink)
+        server.answers.duringSignOut = {
+            #expect(store.calls.deletes == 1)
+            #expect(model.pairingLink == link)
+        }
+        await model.replaceServer(link)
+        #expect(server.calls.clients == [.init(origin: URL(string: alex.origin)!, token: alex.token)])
+        #expect(server.calls.signOut == 1)
+        #expect(store.calls.deletes == 1)
+        #expect(model.phase == .setup)
+        #expect(model.pairingLink == link)
+        #expect(model.pairingLink?.server.origin == "http://192.168.1.21:7875")
+        #expect(model.replacingLink == nil)
+        model.cancelPairing()
+        #expect(model.step == .server)
+    }
+
+    @Test("A session that ends while the alert shows takes the alert with it", .timeLimit(.minutes(1)), arguments: [true, false])
+    func sessionEndsUnderAlert(isGood: Bool) async {
+        let server = FakeServer()
+        server.answers.me = .failure(APIError.unauthorized(nil))
+        let model = signedInModel(server)
+        server.answers.duringMe = { await model.open(isGood ? self.exampleLink : self.plainHTTPLink) }
+        await model.checkSession()
+        #expect(model.phase == .setup)
+        #expect(model.replacingLink == nil)
+        #expect(model.linkProblem == nil)
+        #expect(model.pairingLink == nil)
     }
 
     @Test("Cancel on Pairing details goes back to Welcome", .timeLimit(.minutes(1)))

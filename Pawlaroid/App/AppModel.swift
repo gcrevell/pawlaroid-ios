@@ -24,7 +24,7 @@ final class AppModel {
         let info: ServerInfo
 
         var shownAddress: String {
-            address.origin.replacing(/^https?:\/\//, with: "")
+            address.origin.withoutScheme
         }
     }
 
@@ -104,6 +104,7 @@ final class AppModel {
             guard phase != oldValue else { return }
             saveFailed = false
             linkProblem = nil
+            replacingLink = nil
             if phase != .setup { pairingLink = nil }
         }
     }
@@ -126,6 +127,7 @@ final class AppModel {
     }
     private(set) var serverProblem: ServerProblem?
     private(set) var pairingLink: PairLink?
+    private(set) var replacingLink: PairLink?
     private(set) var linkProblem: PairLink.Refusal?
     private(set) var connection: Connection?
     private(set) var saveFailed = false
@@ -236,15 +238,22 @@ final class AppModel {
             guard let opened = try PairLink(url) else { return }
             link = opened
         } catch {
-            guard phase == .setup else { return }
-            if pairingLink != nil { endPairingAttempt() }
-            pairingLink = nil
+            switch phase {
+            case .setup:
+                if pairingLink != nil { endPairingAttempt() }
+                pairingLink = nil
+            case .signedIn: replacingLink = nil
+            case .confirmPairing: return
+            }
             linkProblem = error
             return
         }
         let unsaved: (any ServerAPI)?
         switch phase {
-        case .signedIn: return
+        case .signedIn:
+            linkProblem = nil
+            replacingLink = link
+            return
         case .setup: unsaved = nil
         case .confirmPairing(let server, let answer): unsaved = unsavedClient(server, answer)
         }
@@ -413,6 +422,22 @@ final class AppModel {
         let client = client(for: session)
         endSession(session)
         try? await client?.signOut()
+    }
+
+    func replaceServer(_ link: PairLink) async {
+        guard case .signedIn(let session) = phase, replacingLink == link else { return }
+        let client = client(for: session)
+        endSession(session)
+        pairingLink = link
+        try? await client?.signOut()
+    }
+
+    func keepServer() {
+        replacingLink = nil
+    }
+
+    func dismissLinkProblem() {
+        linkProblem = nil
     }
 
     func confirm() {

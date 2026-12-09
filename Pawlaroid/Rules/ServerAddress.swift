@@ -72,3 +72,7 @@ struct ServerAddress: Equatable, Sendable {
         return port
     }
 }
+
+extension String {
+    var withoutScheme: String { replacing(/^https?:\/\//, with: "") }
+}
