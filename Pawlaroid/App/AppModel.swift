@@ -101,6 +101,7 @@ final class AppModel {
     private(set) var checkedServer: CheckedServer? {
         didSet {
             guard checkedServer != oldValue else { return }
+            signInAttempt = nil
             signInProblem = nil
             signInMethod = .password
         }
@@ -111,8 +112,17 @@ final class AppModel {
     var username = ""
     var password = ""
     var deviceName = DeviceModel.defaultName
-    var signInMethod = SignInMethod.password
-    private(set) var isSigningIn = false
+    var signInMethod = SignInMethod.password {
+        didSet { if signInMethod == .password { stopTypingCode() } }
+    }
+    var pairingCode = "" {
+        didSet { if pairingCode != oldValue { pairingCodeProblem = nil } }
+    }
+    private(set) var isTypingCode = false
+    private(set) var pairingCodeProblem: String?
+    private(set) var pairingCodeProblemCount = 0
+    private var signInAttempt: UUID?
+    var isSigningIn: Bool { signInAttempt != nil }
     private(set) var signInProblem: APIError?
 
     let sessionStore: any SessionStore
@@ -141,6 +151,14 @@ final class AppModel {
 
     var canSignIn: Bool {
         step == .account && signInMethod == .password && !isSigningIn && !trimmedDeviceName.isEmpty
+    }
+
+    var canPair: Bool {
+        step == .account && isTypingCode && !trimmedPairingCode.isEmpty && !isSigningIn && !trimmedDeviceName.isEmpty
+    }
+
+    private var trimmedPairingCode: String {
+        pairingCode.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var trimmedDeviceName: String {
@@ -190,8 +208,38 @@ final class AppModel {
         checkedServer = nil
     }
 
+    func typeCode() {
+        signInProblem = nil
+        isTypingCode = true
+    }
+
+    private func stopTypingCode() {
+        guard isTypingCode else { return }
+        isTypingCode = false
+        pairingCode = ""
+        signInProblem = nil
+    }
+
     func signIn() async {
-        guard phase == .setup, canSignIn, let server = checkedServer else { return }
+        guard phase == .setup, canSignIn else { return }
+        let signedIn = await signIn { try await $0.signIn(username: username, password: password, device: $1) }
+        if signedIn { password = "" } else if case .unauthorized = signInProblem { password = "" }
+    }
+
+    func pair() async {
+        guard phase == .setup, canPair else { return }
+        signInProblem = nil
+        guard let code = PairingCode(pairingCode) else {
+            pairingCodeProblem = "A pairing code has 12 letters and numbers"
+            pairingCodeProblemCount += 1
+            return
+        }
+        if await signIn(sending: { try await $0.signIn(pairingCode: code, device: $1) }) { pairingCode = "" }
+    }
+
+    @discardableResult
+    private func signIn(sending request: (any ServerAPI, DeviceBody) async throws -> SignInAnswer) async -> Bool {
+        guard let server = checkedServer else { return false }
         signInProblem = nil
         guard let origin = URL(string: server.address.origin) else {
             preconditionFailure("ServerAddress made the origin \(server.address.origin), which isn't a URL. Fix ServerAddress to refuse it.")
@@ -200,26 +248,30 @@ final class AppModel {
         do {
             device = DeviceBody(installId: try installID(), name: trimmedDeviceName, model: DeviceModel.identifier)
         } catch {
-            return
+            return false
         }
-        isSigningIn = true
+        let attempt = UUID()
+        signInAttempt = attempt
         let answer: SignInAnswer
         do {
-            answer = try await makeClient(origin, nil).signIn(username: username, password: password, device: device)
+            answer = try await request(makeClient(origin, nil), device)
         } catch {
-            isSigningIn = false
-            guard phase == .setup, checkedServer == server, let error = error as? APIError else { return }
+            guard finish(attempt), let error = error as? APIError else { return false }
             signInProblem = error
-            if case .unauthorized = error { password = "" }
-            return
+            return false
         }
-        isSigningIn = false
-        guard phase == .setup, checkedServer == server else {
+        guard finish(attempt) else {
             try? await makeClient(origin, answer.token).signOut()
-            return
+            return false
         }
-        password = ""
         phase = .confirmPairing(server, answer)
+        return true
+    }
+
+    private func finish(_ attempt: UUID) -> Bool {
+        guard signInAttempt == attempt else { return false }
+        signInAttempt = nil
+        return phase == .setup
     }
 
     func checkSession() async {
