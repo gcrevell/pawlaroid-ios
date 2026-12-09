@@ -33,7 +33,11 @@ Needs a paid Apple Developer Program membership. Once, in [App Store Connect](ht
 scripts/testflight
 ```
 
-It archives a Release build, numbers it from the current UTC time (`YYYYMMDD.HHMM`) so every upload is higher than the last, and uploads it. Its version is the newest `vYYYY.M.N` tag at or before the commit, which the Version workflow puts on every push to `main`. It picks the team and bundle ID the same way `scripts/run-on-phone` does. Once App Store Connect finishes processing, the build shows up under **TestFlight**.
+It archives a Release build and uploads it. It picks the team and bundle ID the same way `scripts/run-on-phone` does. Once App Store Connect finishes processing, the build shows up under **TestFlight**.
+
+A build of a commit that the Version workflow tagged `v2026.12.19` is version 2026.12.19. A build from a branch is the next version `main` hasn't used this month, 2026.12.20 in that case. Build numbers count up from 1 for each version, and the script records each upload under `refs/testflight/` in your clone. `scripts/testflight --dry-run` prints the version and build number without building anything.
+
+`scripts/testflight` is shared by all of gcrevell's iOS apps and must match `ios/testflight` in [gcrevell/workflows](https://github.com/gcrevell/workflows#iostestflight-upload-to-testflight), whose README explains the numbering in full. Change it there first. What's specific to Pawlaroid is in `scripts/testflight.conf`.
 
 `scripts/build` picks between the two: on a branch it runs the app on your iPhone, and on `main` it asks whether to do that or upload to TestFlight. Pass `phone` or `testflight` to skip the question.
 
