@@ -11,6 +11,6 @@ if [[ -z "${DEVELOPMENT_TEAM:-}" ]]; then
 fi
 
 signing_settings=(DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM")
-if [[ -n "${PAWLAROID_BUNDLE_ID:-}" ]]; then
-  signing_settings+=(PRODUCT_BUNDLE_IDENTIFIER="$PAWLAROID_BUNDLE_ID")
+if [[ -n "${BUNDLE_ID:-}" ]]; then
+  signing_settings+=(PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID")
 fi

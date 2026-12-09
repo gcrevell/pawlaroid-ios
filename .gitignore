@@ -24,3 +24,9 @@ Secrets.xcconfig
 *.p12
 *.mobileprovision
 *.provisionprofile
+
+# Local settings for scripts/testflight
+.env
+
+# From gcrevell/ios-template
+*.xcresult

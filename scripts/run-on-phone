@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds Pawlaroid in Debug, installs it on an iPhone paired with this Mac, over the local network or a cable, and opens it.
-# Usage: [PAWLAROID_DEVICE=<device name or UDID>] [DEVELOPMENT_TEAM=<team ID>] [PAWLAROID_BUNDLE_ID=<bundle ID>] scripts/run-on-phone
+# Usage: [PAWLAROID_DEVICE=<device name or UDID>] [DEVELOPMENT_TEAM=<team ID>] [BUNDLE_ID=<bundle ID>] scripts/run-on-phone
 set -euo pipefail
 
 source "$(dirname "$0")/signing.sh"
