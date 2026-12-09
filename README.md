@@ -1,8 +1,8 @@
-# Pupload for iOS
+# Pawlaroid for iOS
 
-The iPhone and iPad app for [Pupload](https://github.com/gcrevell/pupload-server), which backs up your iCloud photos to your own server. For now it connects to your server: the Setup page checks the server's address and signs in with your username and password, and once you confirm the server, Pupload shows that it's signed in. Backing up photos comes later.
+The iPhone and iPad app for [Pawlaroid](https://github.com/gcrevell/pawlaroid-server), which backs up your iCloud photos to your own server. For now it connects to your server: the Setup page checks the server's address and signs in with your username and password, and once you confirm the server, Pawlaroid shows that it's signed in. Backing up photos comes later.
 
-<img src="docs/setup.png" width="250" alt="Pupload's Setup page on an iPhone 18 Pro Max, with an empty Address field and the Check server button turned off">
+<img src="docs/setup.png" width="250" alt="Pawlaroid's Setup page on an iPhone 18 Pro Max, with an empty Address field and the Check server button turned off">
 
 ## Requirements
 
@@ -12,8 +12,8 @@ The iPhone and iPad app for [Pupload](https://github.com/gcrevell/pupload-server
 
 ## Install on your iPhone
 
-1. Open `Pupload.xcodeproj` in Xcode.
-2. Select the **Pupload** target, open **Signing & Capabilities**, and pick your team under **Team**. If Xcode says the bundle ID is taken, change `com.pupload.Pupload` to something unique.
+1. Open `Pawlaroid.xcodeproj` in Xcode.
+2. Select the **Pawlaroid** target, open **Signing & Capabilities**, and pick your team under **Team**. If Xcode says the bundle ID is taken, change `com.pawlaroid.Pawlaroid` to something unique.
 3. Connect your iPhone with a cable, or pair it over Wi-Fi in **Window › Devices and Simulators**, and select it as the run destination.
 4. Press **⌘R**. The first time, iOS asks you to turn on **Developer Mode** (Settings › Privacy & Security › Developer Mode) and restart.
 
@@ -23,11 +23,11 @@ Once your iPhone is paired, you can build, install and open the app from the com
 scripts/run-on-phone
 ```
 
-It finds the paired iPhone that's in reach, and the team signed in to Xcode. If it finds more than one of either, set `PUPLOAD_DEVICE` to the phone's name or UDID, or `DEVELOPMENT_TEAM` to your team ID. Set `PUPLOAD_BUNDLE_ID` to use a bundle ID other than `com.pupload.Pupload`. The phone has to be unlocked for the app to open.
+It finds the paired iPhone that's in reach, and the team signed in to Xcode. If it finds more than one of either, set `PAWLAROID_DEVICE` to the phone's name or UDID, or `DEVELOPMENT_TEAM` to your team ID. Set `PAWLAROID_BUNDLE_ID` to use a bundle ID other than `com.pawlaroid.Pawlaroid`. The phone has to be unlocked for the app to open.
 
 ## Ship to TestFlight
 
-Needs a paid Apple Developer Program membership. Once, in [App Store Connect](https://appstoreconnect.apple.com/apps), create the app: **+ › New App**, platform iOS, name **Pupload**, your bundle ID, and any SKU (e.g. `pupload`). If the bundle ID isn't in the list, register it under [Identifiers](https://developer.apple.com/account/resources/identifiers/list) first. Then, for each build:
+Needs a paid Apple Developer Program membership. Once, in [App Store Connect](https://appstoreconnect.apple.com/apps), create the app: **+ › New App**, platform iOS, name **Pawlaroid**, your bundle ID, and any SKU (e.g. `pawlaroid`). If the bundle ID isn't in the list, register it under [Identifiers](https://developer.apple.com/account/resources/identifiers/list) first. Then, for each build:
 
 ```sh
 scripts/testflight
@@ -42,14 +42,14 @@ It archives a Release build, numbers it from the current UTC time (`YYYYMMDD.HHM
 Build for the simulator from the command line:
 
 ```sh
-xcodebuild -project Pupload.xcodeproj -scheme Pupload \
+xcodebuild -project Pawlaroid.xcodeproj -scheme Pawlaroid \
   -destination 'generic/platform=iOS Simulator' build
 ```
 
 The build should finish with no warnings. Run the unit tests on a simulator:
 
 ```sh
-xcodebuild -project Pupload.xcodeproj -scheme Pupload \
+xcodebuild -project Pawlaroid.xcodeproj -scheme Pawlaroid \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro Max' test
 ```
 

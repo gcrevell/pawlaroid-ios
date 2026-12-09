@@ -1,0 +1,291 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class AppModel {
+    enum Phase: Equatable {
+        case setup, signedIn(SavedSession), confirmPairing(CheckedServer, SignInAnswer)
+    }
+
+    enum Connection: Equatable {
+        case connected(version: String), notReachable
+    }
+
+    enum Step: Int {
+        case server = 1, noAccounts, account
+    }
+
+    enum SignInMethod {
+        case password, qrCode
+    }
+
+    struct CheckedServer: Equatable {
+        let address: ServerAddress
+        let info: ServerInfo
+
+        var shownAddress: String {
+            address.origin.replacing(/^https?:\/\//, with: "")
+        }
+    }
+
+    struct AddressHelp: Equatable {
+        var origin: String?
+        var isLocal = false
+
+        var lead: String {
+            guard origin != nil else { return "The address you open Pawlaroid at in a browser." }
+            return isLocal ? "A local address, so Pawlaroid will use " : "Pawlaroid will use "
+        }
+
+        var text: String { lead + (origin ?? "") }
+    }
+
+    enum ServerProblem: Equatable {
+        case refused(ServerAddress.Refusal)
+        case unreachable(isLocal: Bool)
+        case notPawlaroid
+
+        private static let addressOnly = "Pawlaroid needs only the server's address, like pi.local:7875 or pawlaroid.example.com."
+
+        var title: String {
+            switch self {
+            case .refused(.plainHTTPNotLocal(let host)): "Use https for \(host)"
+            case .refused(.path): "Leave out the path"
+            case .refused(.query): "Leave out the query"
+            case .refused(.fragment): "Leave out the #"
+            case .refused(.userInfo): "Leave out the username"
+            case .refused(.unsupportedScheme): "Use http or https"
+            case .refused(.invalid), .refused(.empty): "Check the address"
+            case .unreachable: "Couldn't reach the server"
+            case .notPawlaroid: "Not a Pawlaroid server"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case .refused(.plainHTTPNotLocal):
+                "Plain http only works for a local address, like 192.168.1.20 or pi.local. Use your Pi's IP address instead, or set up https."
+            case .refused(.path): "\(Self.addressOnly) Delete the path, like /devices, and anything after it."
+            case .refused(.query): "\(Self.addressOnly) Delete the ? and anything after it."
+            case .refused(.fragment): "\(Self.addressOnly) Delete the # and anything after it."
+            case .refused(.userInfo): "\(Self.addressOnly) Delete the name and @, and sign in on the next step."
+            case .refused(.unsupportedScheme):
+                "Start the address with https://, or http:// for a local address, or leave that part out, like pi.local:7875."
+            case .refused(.invalid), .refused(.empty):
+                "This doesn't look like a server address. Type one like pi.local:7875, 192.168.1.20:7875 or pawlaroid.example.com."
+            case .unreachable(isLocal: false):
+                "Check the address and your connection, then try again."
+            case .unreachable(isLocal: true):
+                "Check the address and your connection, and that Local Network is on for Pawlaroid in Settings. Then try again."
+            case .notPawlaroid:
+                "This address doesn't answer like a Pawlaroid server. Check the address and its port, then try again."
+            }
+        }
+
+        var systemImage: String? {
+            switch self {
+            case .refused(.plainHTTPNotLocal): "lock.open"
+            case .unreachable: "wifi.exclamationmark"
+            default: nil
+            }
+        }
+    }
+
+    var phase: Phase {
+        didSet { if phase != oldValue { saveFailed = false } }
+    }
+    var address = "" {
+        didSet { if address != oldValue { serverProblem = nil } }
+    }
+    private(set) var isChecking = false
+    private(set) var checkedServer: CheckedServer? {
+        didSet {
+            guard checkedServer != oldValue else { return }
+            signInProblem = nil
+            signInMethod = .password
+        }
+    }
+    private(set) var serverProblem: ServerProblem?
+    private(set) var connection: Connection?
+    private(set) var saveFailed = false
+    var username = ""
+    var password = ""
+    var deviceName = DeviceModel.defaultName
+    var signInMethod = SignInMethod.password
+    private(set) var isSigningIn = false
+    private(set) var signInProblem: APIError?
+
+    let sessionStore: any SessionStore
+    private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
+    private let installID: @Sendable () throws -> String
+
+    init(
+        sessionStore: any SessionStore,
+        makeClient: @escaping @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI = { APIClient(origin: $0, token: $1) },
+        installID: @escaping @Sendable () throws -> String = { try InstallID().read() }
+    ) {
+        self.sessionStore = sessionStore
+        self.makeClient = makeClient
+        self.installID = installID
+        phase = (try? sessionStore.read()).map(Phase.signedIn) ?? .setup
+    }
+
+    var step: Step {
+        guard let checkedServer else { return .server }
+        return checkedServer.info.setupNeeded ? .noAccounts : .account
+    }
+
+    var canCheck: Bool {
+        step != .account && !isChecking && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var canSignIn: Bool {
+        step == .account && signInMethod == .password && !isSigningIn && !trimmedDeviceName.isEmpty
+    }
+
+    private var trimmedDeviceName: String {
+        deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var addressHelp: AddressHelp {
+        guard let server = try? ServerAddress(address) else { return AddressHelp() }
+        return AddressHelp(origin: server.origin, isLocal: server.origin.hasPrefix("http://"))
+    }
+
+    func checkServer() async {
+        guard !isChecking else { return }
+        let before = checkedServer
+        serverProblem = nil
+        let typed = address
+        let server: ServerAddress
+        do throws(ServerAddress.Refusal) {
+            server = try ServerAddress(typed)
+        } catch {
+            if error != .empty { serverProblem = .refused(error) }
+            return
+        }
+        guard let origin = URL(string: server.origin) else {
+            preconditionFailure("ServerAddress made the origin \(server.origin), which isn't a URL. Fix ServerAddress to refuse it.")
+        }
+        isChecking = true
+        defer { isChecking = false }
+        let info: ServerInfo
+        do {
+            info = try await makeClient(origin, nil).info()
+        } catch {
+            guard typed == address, checkedServer == before else { return }
+            switch error {
+            case is CancellationError: return
+            case APIError.unreachable: serverProblem = .unreachable(isLocal: server.isLocal)
+            default: serverProblem = .notPawlaroid
+            }
+            checkedServer = nil
+            return
+        }
+        guard typed == address, checkedServer == before else { return }
+        checkedServer = CheckedServer(address: server, info: info)
+    }
+
+    func change() {
+        checkedServer = nil
+    }
+
+    func signIn() async {
+        guard phase == .setup, canSignIn, let server = checkedServer else { return }
+        signInProblem = nil
+        guard let origin = URL(string: server.address.origin) else {
+            preconditionFailure("ServerAddress made the origin \(server.address.origin), which isn't a URL. Fix ServerAddress to refuse it.")
+        }
+        let device: DeviceBody
+        do {
+            device = DeviceBody(installId: try installID(), name: trimmedDeviceName, model: DeviceModel.identifier)
+        } catch {
+            return
+        }
+        isSigningIn = true
+        let answer: SignInAnswer
+        do {
+            answer = try await makeClient(origin, nil).signIn(username: username, password: password, device: device)
+        } catch {
+            isSigningIn = false
+            guard phase == .setup, checkedServer == server, let error = error as? APIError else { return }
+            signInProblem = error
+            if case .unauthorized = error { password = "" }
+            return
+        }
+        isSigningIn = false
+        guard phase == .setup, checkedServer == server else {
+            try? await makeClient(origin, answer.token).signOut()
+            return
+        }
+        password = ""
+        phase = .confirmPairing(server, answer)
+    }
+
+    func checkSession() async {
+        guard case .signedIn(let session) = phase else { return }
+        guard let client = client(for: session) else {
+            endSession(session)
+            return
+        }
+        let answer: Connection
+        do {
+            _ = try await client.me()
+            answer = .connected(version: try await client.info().version)
+        } catch {
+            guard phase == .signedIn(session) else { return }
+            switch error {
+            case is CancellationError: break
+            case APIError.unauthorized: endSession(session)
+            default: connection = .notReachable
+            }
+            return
+        }
+        guard phase == .signedIn(session) else { return }
+        connection = answer
+    }
+
+    private func client(for session: SavedSession) -> (any ServerAPI)? {
+        URL(string: session.origin).map { makeClient($0, session.token) }
+    }
+
+    private func endSession(_ session: SavedSession) {
+        try? sessionStore.delete()
+        checkedServer = nil
+        connection = nil
+        address = session.origin
+        username = session.username
+        deviceName = session.deviceName
+        phase = .setup
+    }
+
+    func signOut() async {
+        guard case .signedIn(let session) = phase else { return }
+        let client = client(for: session)
+        endSession(session)
+        try? await client?.signOut()
+    }
+
+    func confirm() {
+        guard case .confirmPairing(let server, let answer) = phase else { return }
+        let session = SavedSession(
+            origin: server.address.origin, token: answer.token, username: answer.user.username,
+            deviceId: answer.device.id, deviceName: answer.device.name)
+        do {
+            try sessionStore.save(session)
+        } catch {
+            saveFailed = true
+            return
+        }
+        phase = .signedIn(session)
+    }
+
+    func decline() async {
+        guard case .confirmPairing(let server, let answer) = phase else { return }
+        let client = URL(string: server.address.origin).map { makeClient($0, answer.token) }
+        checkedServer = nil
+        address = ""
+        phase = .setup
+        try? await client?.signOut()
+    }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs Pupload on your iPhone. On main, first asks whether to do that or upload it to TestFlight.
+# Runs Pawlaroid on your iPhone. On main, first asks whether to do that or upload it to TestFlight.
 # Usage: scripts/build [phone|testflight]
 set -euo pipefail
 
@@ -16,7 +16,7 @@ if [[ -z "$target" && "$(git branch --show-current)" == main ]]; then
       [[ -n "$choice" ]] && break
     done
   else
-    choice="$(osascript -e "choose from list {\"$phone_choice\", \"$testflight_choice\"} with prompt \"Build Pupload for:\" default items {\"$phone_choice\"}")"
+    choice="$(osascript -e "choose from list {\"$phone_choice\", \"$testflight_choice\"} with prompt \"Build Pawlaroid for:\" default items {\"$phone_choice\"}")"
   fi
   case "${choice:-}" in
     "$phone_choice") target=phone ;;

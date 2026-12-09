@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Archives Pupload and uploads it to App Store Connect for TestFlight.
-# Usage: [DEVELOPMENT_TEAM=<team ID>] [PUPLOAD_BUNDLE_ID=<bundle ID>] scripts/testflight
+# Archives Pawlaroid and uploads it to App Store Connect for TestFlight.
+# Usage: [DEVELOPMENT_TEAM=<team ID>] [PAWLAROID_BUNDLE_ID=<bundle ID>] scripts/testflight
 set -euo pipefail
 
 source "$(dirname "$0")/signing.sh"
@@ -13,7 +13,7 @@ version_tag="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null)" ||
 }
 version="${version_tag#v}"
 build_number="$(date -u +%Y%m%d.%H%M)"
-archive=build/Pupload.xcarchive
+archive=build/Pawlaroid.xcarchive
 export_options=build/ExportOptions.plist
 
 rm -rf "$archive" build/export
@@ -23,8 +23,8 @@ plutil -insert teamID -string "$DEVELOPMENT_TEAM" "$export_options"
 
 echo "Archiving version $version (from $version_tag), build $build_number"
 xcodebuild archive \
-  -project Pupload.xcodeproj \
-  -scheme Pupload \
+  -project Pawlaroid.xcodeproj \
+  -scheme Pawlaroid \
   -configuration Release \
   -destination 'generic/platform=iOS' \
   -archivePath "$archive" \
