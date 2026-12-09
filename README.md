@@ -41,6 +41,18 @@ A build of a commit that the Version workflow tagged `v2026.12.19` is version 20
 
 `scripts/build` picks between the two: on a branch it runs the app on your iPhone, and on `main` it asks whether to do that or upload to TestFlight. Pass `phone` or `testflight` to skip the question.
 
+## Plain http to a home server
+
+A server on your home network usually has no certificate, so Pawlaroid connects to it over plain `http://`. App Transport Security allowed that on an iPhone on iOS 27.3 (December 9, 2026), with `NSAllowsLocalNetworking` in `Pawlaroid/Info.plist` and without it:
+
+| Address | With `NSAllowsLocalNetworking` | Without it |
+|---|---|---|
+| A LAN IP address, like `http://192.168.1.20:7875` | ✅ Allowed | ✅ Allowed |
+| A `.local` name, like `http://pi.local:7875` | ✅ Allowed | ✅ Allowed |
+| A name with no dots, like `http://pawlaroid:7875` | ✅ Allowed | ✅ Allowed |
+
+That matches Apple's docs, which say ATS doesn't apply to these addresses. The app keeps the key anyway, in case a later iOS starts checking them. The phone has to be on the same network as the server, with Pawlaroid allowed under **Settings › Privacy & Security › Local Network**. A `.local` name won't resolve over a VPN that doesn't carry Bonjour.
+
 ## Build and test a change
 
 Build for the simulator from the command line:
