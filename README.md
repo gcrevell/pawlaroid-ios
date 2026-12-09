@@ -33,7 +33,7 @@ Needs a paid Apple Developer Program membership. Once, in [App Store Connect](ht
 scripts/testflight
 ```
 
-It archives a Release build and uploads it. It picks the team and bundle ID the same way `scripts/run-on-phone` does. Once App Store Connect finishes processing, the build shows up under **TestFlight**.
+It archives a Release build and uploads it. It picks the team and bundle ID the same way `scripts/run-on-phone` does. It also reads `DEVELOPMENT_TEAM` and `PAWLAROID_BUNDLE_ID` from a `.env` file at the top of your checkout, if there is one. Git ignores it, and builds from worktrees read it too. Once App Store Connect finishes processing, the build shows up under **TestFlight**.
 
 A build of a commit that the Version workflow tagged `v2026.12.19` is version 2026.12.19. A build from a branch is the next version `main` hasn't used this month, 2026.12.20 in that case. Build numbers count up from 1 for each version, and the script records each upload under `refs/testflight/` in your clone. `scripts/testflight --dry-run` prints the version and build number without building anything.
 

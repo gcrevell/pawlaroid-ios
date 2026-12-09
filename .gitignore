@@ -24,3 +24,6 @@ Secrets.xcconfig
 *.p12
 *.mobileprovision
 *.provisionprofile
+
+# Local settings for scripts/testflight
+.env
