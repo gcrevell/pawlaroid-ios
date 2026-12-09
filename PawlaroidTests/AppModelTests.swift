@@ -1587,6 +1587,135 @@ struct AppModelTests {
         #expect(model.linkProblem == nil)
     }
 
+    private let newerLink = URL(string: "pawlaroid://pair?server=http%3A%2F%2F192.168.1.21%3A7875&code=AAAA-BBBB-CCCC")!
+
+    private func linkModel(_ server: FakeServer, store: FakeSessionStore = FakeSessionStore()) async -> AppModel {
+        let model = AppModel(sessionStore: store, makeClient: server.makeClient(for:token:), installID: { installID })
+        model.deviceName = "Work iPhone"
+        await model.open(exampleLink)
+        return model
+    }
+
+    @Test("Pair checks the link's server, then signs in with its code and the device body, and shows Confirm pairing with nothing saved", .timeLimit(.minutes(1)))
+    func pairFromLink() async throws {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = await linkModel(server, store: store)
+        let link = try #require(model.pairingLink)
+        server.answers.duringSignIn = { #expect(server.calls.info == 1) }
+        await model.pair()
+        #expect(server.calls.info == 1)
+        #expect(server.calls.pairings == [.init(code: "7KQ2M9XDPL4R", device: pairedDevice)])
+        #expect(server.calls.clients.map(\.origin) == [localOrigin])
+        #expect(model.phase == .confirmPairing(.init(address: link.server, info: pawlaroid), newAnswer))
+        #expect(model.pairingLink == nil)
+        #expect(store.calls.saves.isEmpty)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A server that can't be reached or isn't a Pawlaroid shows in card 1 and no code is sent, until Cancel or a new link", .timeLimit(.minutes(1)), arguments: [
+        (APIError.unreachable, AppModel.ServerProblem.unreachable(isLocal: true)), (APIError.notPawlaroid, .notPawlaroid),
+    ] as [(any Error, AppModel.ServerProblem)])
+    func pairFromLinkWithBadServer(error: any Error, problem: AppModel.ServerProblem) async {
+        let server = FakeServer(.failure(error))
+        let model = await linkModel(server)
+        await model.pair()
+        #expect(model.serverProblem == problem)
+        #expect(server.calls.pairings.isEmpty)
+        #expect(model.signInProblem == nil)
+        #expect(model.phase == .setup)
+        #expect(model.pairingLink != nil)
+        #expect(!model.isSigningIn)
+        await model.open(newerLink)
+        #expect(model.serverProblem == nil)
+        await model.pair()
+        #expect(model.serverProblem != nil)
+        model.cancelPairing()
+        #expect(model.serverProblem == nil)
+    }
+
+    @Test("A 401 shows the server's message, signs nothing out and lets Pair try again", .timeLimit(.minutes(1)))
+    func unauthorizedPairFromLink() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongCode))
+        let model = await linkModel(server)
+        await model.pair()
+        #expect(model.signInProblem == .unauthorized(wrongCode))
+        #expect(model.serverProblem == nil)
+        #expect(model.phase == .setup)
+        #expect(model.pairingLink != nil)
+        #expect(model.canPair)
+        #expect(server.calls.signOut == 0)
+        await model.open(newerLink)
+        #expect(model.signInProblem == nil)
+        await model.pair()
+        #expect(model.signInProblem != nil)
+        model.cancelPairing()
+        #expect(model.signInProblem == nil)
+    }
+
+    @Test("Pair is off while the Device name is empty", .timeLimit(.minutes(1)))
+    func pairFromLinkNeedsDeviceName() async {
+        let server = FakeServer()
+        let model = await linkModel(server)
+        model.deviceName = "  "
+        #expect(!model.canPair)
+        await model.pair()
+        #expect(server.calls.info == 0)
+    }
+
+    @Test("A 201 that arrives after Cancel, a newer link or a link that can't be used is signed out and shows nothing", .timeLimit(.minutes(1)), arguments: [
+        "cancel", "newer", "bad",
+    ])
+    func lateAnswerAfterCancelOrNewerLink(interruption: String) async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = await linkModel(server, store: store)
+        server.answers.duringSignIn = {
+            switch interruption {
+            case "newer": await model.open(self.newerLink)
+            case "bad": await model.open(self.plainHTTPLink)
+            default: model.cancelPairing()
+            }
+        }
+        await model.pair()
+        #expect(model.phase == .setup)
+        #expect((model.pairingLink != nil) == (interruption == "newer"))
+        #expect(store.calls.saves.isEmpty)
+        #expect(server.calls.signOut == 1)
+        #expect(server.calls.clients.last == .init(origin: localOrigin, token: "new-token"))
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("An info answer that arrives after Cancel sends no code", .timeLimit(.minutes(1)))
+    func lateInfoAfterCancel() async {
+        let server = WaitingServer()
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:), installID: { installID })
+        await model.open(exampleLink)
+        var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
+        let pairing = Task { await model.pair() }
+        await infoWasCalled.next()
+        #expect(model.isSigningIn)
+        model.cancelPairing()
+        server.answer(with: pawlaroid)
+        await pairing.value
+        #expect(model.phase == .setup)
+        #expect(model.pairingLink == nil)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("Don't back up after pairing from a link lands on Welcome, not Pairing details", .timeLimit(.minutes(1)))
+    func declineAfterLinkPairingLandsOnWelcome() async {
+        let server = FakeServer()
+        let model = await linkModel(server)
+        await model.pair()
+        await model.decline()
+        #expect(model.phase == .setup)
+        #expect(model.pairingLink == nil)
+        #expect(model.step == .server)
+        #expect(server.calls.signOut == 1)
+    }
+
     @Test("Each refusal's reason ends with what to do", arguments: [
         (PairLink.Refusal.server(.plainHTTPNotLocal(host: "pi.lan")), "It points at pi.lan over plain http, which only works for a local address. Set up https on the server, then make a new code on the Devices page."),
         (.server(.path), "Its server should be only an address, with no username, path, query or #. Make a new code on the Devices page."),
