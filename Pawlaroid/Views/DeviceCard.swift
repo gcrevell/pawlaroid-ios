@@ -19,7 +19,7 @@ struct DeviceCard: View {
             FormField("Device name", isFocused: isFocused) {
                 TextField("", text: $model.deviceName)
                     .submitLabel(.go)
-                    .onSubmit { if model.canSignIn { Task { await model.signIn() } } }
+                    .onSubmit { if model.canSubmit { Task { await model.submit() } } }
                     .accessibilityHint(help)
             }
             Text(help)

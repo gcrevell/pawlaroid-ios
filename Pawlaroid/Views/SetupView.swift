@@ -7,6 +7,7 @@ struct SetupView: View {
     @FocusState private var usernameFocused: Bool
     @FocusState private var passwordFocused: Bool
     @FocusState private var deviceNameFocused: Bool
+    @FocusState private var codeFocused: Bool
     private let deviceName = DeviceModel.defaultName
 
     var body: some View {
@@ -17,7 +18,7 @@ struct SetupView: View {
                     ServerCard()
                     AccountCard(
                         usernameFocused: $usernameFocused, passwordFocused: $passwordFocused,
-                        deviceNameFocused: $deviceNameFocused
+                        deviceNameFocused: $deviceNameFocused, codeFocused: $codeFocused
                     )
                     DeviceCard(defaultName: deviceName, isFocused: $deviceNameFocused)
                 }
@@ -42,16 +43,19 @@ struct SetupView: View {
             guard model.signInProblem != nil else { return }
             withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: AccountCard.problemID) }
         }
+        .onChange(of: model.pairingCodeProblemCount) {
+            withAnimation(reduceMotion ? nil : .smooth) { scrollPosition.scrollTo(id: AccountCard.codeProblemID) }
+        }
         .safeAreaInset(edge: .bottom) {
             if !hidesPinnedButton {
-                Button { Task { if model.step == .account { await model.signIn() } else { await model.checkServer() } } } label: {
+                Button { Task { await pinnedAction() } } label: {
                     buttonLabel.font(.headline).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
                 .controlSize(.extraLarge)
                 .tint(.accentDeep)
-                .disabled(model.step == .account ? !model.canSignIn : !model.canCheck)
+                .disabled(!canUsePinnedButton)
                 .padding(.horizontal, 16)
                 .padding(.top, 22)
                 .padding(.bottom, 10)
@@ -63,12 +67,24 @@ struct SetupView: View {
     }
 
     private var hidesPinnedButton: Bool {
-        model.step == .account && model.signInMethod == .qrCode
+        model.step == .account && model.signInMethod == .qrCode && !model.isTypingCode
+    }
+
+    private var isPairing: Bool {
+        model.step == .account && model.isTypingCode
+    }
+
+    private var canUsePinnedButton: Bool {
+        model.step == .account ? model.canSubmit : model.canCheck
+    }
+
+    private func pinnedAction() async {
+        if model.step == .account { await model.submit() } else { await model.checkServer() }
     }
 
     private var buttonLabel: some View {
         let isSignIn = model.step == .account
-        let title = isSignIn ? "Sign in" : model.step == .noAccounts ? "Check again" : "Check server"
+        let title = isPairing ? "Pair" : isSignIn ? "Sign in" : model.step == .noAccounts ? "Check again" : "Check server"
         let isBusy = isSignIn ? model.isSigningIn : model.isChecking
         return HStack(spacing: 8) {
             if model.step == .noAccounts { Image(systemName: "arrow.clockwise").accessibilityHidden(true) }
@@ -78,7 +94,7 @@ struct SetupView: View {
         .overlay { if isBusy { ProgressView() } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)
-        .accessibilityValue(isBusy ? (isSignIn ? "Signing in" : "Checking") : "")
+        .accessibilityValue(isBusy ? (isPairing ? "Pairing" : isSignIn ? "Signing in" : "Checking") : "")
     }
 }
 

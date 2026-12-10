@@ -1386,4 +1386,23 @@ struct AppModelTests {
         model.typeCode()
         #expect(model.signInProblem == nil)
     }
+
+    @Test("Submit signs in with Password and pairs while typing the code, and only when allowed", .timeLimit(.minutes(1)))
+    func submitFollowsTheMethod() async {
+        let server = FakeServer()
+        let signingIn = await checkedModel(server)
+        #expect(signingIn.canSubmit)
+        await signingIn.submit()
+        #expect(server.calls.signIns.count == 1)
+        #expect(server.calls.pairings.isEmpty)
+
+        let pairing = await typingModel(server)
+        #expect(pairing.canSubmit)
+        await pairing.submit()
+        #expect(server.calls.pairings.count == 1)
+        #expect(server.calls.signIns.count == 1)
+
+        let blank = await typingModel(server, code: "")
+        #expect(!blank.canSubmit)
+    }
 }

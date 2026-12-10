@@ -157,6 +157,8 @@ final class AppModel {
         step == .account && isTypingCode && !trimmedPairingCode.isEmpty && !isSigningIn && !trimmedDeviceName.isEmpty
     }
 
+    var canSubmit: Bool { isTypingCode ? canPair : canSignIn }
+
     private var trimmedPairingCode: String {
         pairingCode.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -224,6 +226,10 @@ final class AppModel {
         guard phase == .setup, canSignIn else { return }
         let signedIn = await signIn { try await $0.signIn(username: username, password: password, device: $1) }
         if signedIn { password = "" } else if case .unauthorized = signInProblem { password = "" }
+    }
+
+    func submit() async {
+        if isTypingCode { await pair() } else { await signIn() }
     }
 
     func pair() async {
