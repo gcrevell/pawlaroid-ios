@@ -36,6 +36,7 @@ struct Callout: View {
     let title: String?
     let message: String
     let systemImage: String
+    let photo: Data?
     let announces: Bool
 
     @ScaledMetric(relativeTo: .subheadline) private var iconSize = 20.0
@@ -43,11 +44,12 @@ struct Callout: View {
     @ScaledMetric(relativeTo: .subheadline) private var tileIconSize = 18.0
     @AccessibilityFocusState private var isFocused: Bool
 
-    init(_ variant: Variant, title: String? = nil, message: String, systemImage: String? = nil, announces: Bool = true) {
+    init(_ variant: Variant, title: String? = nil, message: String, systemImage: String? = nil, photo: Data? = nil, announces: Bool = true) {
         self.variant = variant
         self.title = title
         self.message = message
         self.systemImage = systemImage ?? variant.defaultSystemImage
+        self.photo = photo
         self.announces = announces
     }
 
@@ -71,7 +73,7 @@ struct Callout: View {
 
     private var box: some View {
         HStack(alignment: .top, spacing: 10) {
-            icon(iconSize).padding(.top, 1)
+            if let photo { PhotoThumbnail(data: photo) } else { icon(iconSize).padding(.top, 1) }
             text
         }
         .padding(.init(top: 12, leading: 14, bottom: 13, trailing: 14))
@@ -103,6 +105,32 @@ struct Callout: View {
             .frame(width: size, height: size)
             .foregroundStyle(variant.tone)
             .accessibilityHidden(true)
+    }
+}
+
+private struct PhotoThumbnail: View {
+    let data: Data
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "photo").foregroundStyle(Color.textMuted)
+            }
+        }
+        .frame(width: 60, height: 60)
+        .background(.primary.opacity(0.08))
+        .clipShape(.rect(cornerRadius: 10))
+        .accessibilityHidden(true)
+        .task(id: data) { image = await thumbnail() }
+    }
+
+    private func thumbnail() async -> UIImage? {
+        guard let photo = UIImage(data: data), photo.size.width > 0, photo.size.height > 0 else { return nil }
+        let scale = 180 / min(photo.size.width, photo.size.height)
+        return await photo.byPreparingThumbnail(ofSize: .init(width: photo.size.width * scale, height: photo.size.height * scale))
     }
 }
 

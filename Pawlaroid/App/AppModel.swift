@@ -131,6 +131,7 @@ final class AppModel {
     private(set) var replacingLink: PairLink?
     private(set) var linkProblem: PairLink.Refusal?
     private(set) var unreadablePhoto: Data?
+    private(set) var unreadablePhotoCount = 0
     private var photoAttempt: UUID?
     private(set) var connection: Connection?
     private(set) var saveFailed = false
@@ -289,6 +290,7 @@ final class AppModel {
             forgetPhoto()
             linkProblem = nil
             unreadablePhoto = data
+            unreadablePhotoCount += 1
         }
     }
 
