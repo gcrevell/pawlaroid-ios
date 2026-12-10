@@ -4,6 +4,7 @@ protocol ServerAPI: Sendable {
     func info() async throws -> ServerInfo
     func me() async throws -> User
     func signIn(username: String, password: String, device: DeviceBody) async throws -> SignInAnswer
+    func signIn(pairingCode: PairingCode, device: DeviceBody) async throws -> SignInAnswer
     func signOut() async throws
 }
 

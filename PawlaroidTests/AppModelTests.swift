@@ -10,6 +10,7 @@ private let newAnswer = SignInAnswer(user: alexAccount, token: "new-token", devi
 private let installID = "0F8FAD5B-D9CB-469F-A165-70867728950E"
 private let wrongPassword = "That username and password don't match an account."
 private let badDeviceName = "A device name is 1 to 64 characters, not counting spaces around it."
+private let wrongCode = "That code is wrong, was used or expired. Make a new one on the Devices page."
 private let tooManyTries = "Too many failed sign-ins. Try again in 15 minutes."
 
 private final class FakeServer: ServerAPI, Sendable {
@@ -34,11 +35,17 @@ private final class FakeServer: ServerAPI, Sendable {
         let device: DeviceBody
     }
 
+    struct Pairing: Equatable {
+        let code: String
+        let device: DeviceBody
+    }
+
     struct Calls: Equatable {
         var clients: [Client] = []
         var info = 0
         var me = 0
         var signIns: [SignIn] = []
+        var pairings: [Pairing] = []
         var signOut = 0
     }
 
@@ -79,6 +86,15 @@ private final class FakeServer: ServerAPI, Sendable {
         return try state.withLock { $0.answers.signIn }.get()
     }
 
+    func signIn(pairingCode: PairingCode, device: DeviceBody) async throws -> SignInAnswer {
+        let interruption = state.withLock {
+            $0.calls.pairings.append(Pairing(code: pairingCode.value, device: device))
+            return $0.answers.duringSignIn.take()
+        }
+        await interruption?()
+        return try state.withLock { $0.answers.signIn }.get()
+    }
+
     func signOut() async throws {
         let interruption = state.withLock { $0.calls.signOut += 1; return $0.answers.duringSignOut.take() }
         await interruption?()
@@ -95,6 +111,11 @@ extension InfoOnlyServer {
     }
 
     func signIn(username: String, password: String, device: DeviceBody) async throws -> SignInAnswer {
+        Issue.record("\(Self.self) answers only info()")
+        throw CancellationError()
+    }
+
+    func signIn(pairingCode: PairingCode, device: DeviceBody) async throws -> SignInAnswer {
         Issue.record("\(Self.self) answers only info()")
         throw CancellationError()
     }
@@ -1128,5 +1149,241 @@ struct AppModelTests {
         #expect(model.signInMethod == .qrCode)
         model.change()
         #expect(model.signInMethod == .password)
+    }
+
+    private func typingModel(_ server: FakeServer, code: String = "7kq2 m9xd pl4r") async -> AppModel {
+        let model = await checkedModel(server)
+        model.signInMethod = .qrCode
+        model.typeCode()
+        model.pairingCode = code
+        return model
+    }
+
+    private let pairedDevice = DeviceBody(installId: installID, name: "Work iPhone", model: DeviceModel.identifier)
+
+    @Test("A code typed in lowercase with spaces is sent as 12 capitals with the device body", .timeLimit(.minutes(1)))
+    func pairSendsNormalizedCode() async {
+        let server = FakeServer()
+        let model = await typingModel(server)
+        model.deviceName = " Work iPhone "
+        await model.pair()
+        #expect(server.calls.pairings == [.init(code: "7KQ2M9XDPL4R", device: pairedDevice)])
+        #expect(server.calls.signIns.isEmpty)
+        #expect(model.pairingCodeProblem == nil)
+        #expect(server.calls.clients == [.init(origin: localOrigin, token: nil), .init(origin: localOrigin, token: nil)])
+    }
+
+    @Test("A code of 11 characters shows the problem each time Pair is tapped, and sends nothing", .timeLimit(.minutes(1)))
+    func shortCodeShowsProblem() async {
+        let server = FakeServer()
+        let model = await typingModel(server, code: "7KQ2-M9XD-PL4")
+        #expect(model.canPair)
+        await model.pair()
+        #expect(model.pairingCodeProblem == "A pairing code has 12 letters and numbers")
+        #expect(model.pairingCodeProblemCount == 1)
+        await model.pair()
+        #expect(model.pairingCodeProblemCount == 2)
+        #expect(server.calls.pairings.isEmpty)
+        #expect(model.phase == .setup)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("The problem goes away when the code is edited, comes back for a short code, and a good code is sent once", .timeLimit(.minutes(1)))
+    func pairingCodeProblemClears() async {
+        let server = FakeServer()
+        let model = await typingModel(server, code: "7KQ2")
+        await model.pair()
+        #expect(model.pairingCodeProblem != nil)
+        model.pairingCode = "7KQ2M9XDPL4"
+        #expect(model.pairingCodeProblem == nil)
+        await model.pair()
+        #expect(model.pairingCodeProblem != nil)
+        model.pairingCode = "7KQ2M9XDPL4R"
+        await model.pair()
+        #expect(model.pairingCodeProblem == nil)
+        #expect(server.calls.pairings.count == 1)
+    }
+
+    @Test("A 201 shows Confirm pairing with the checked server and the answer, and saves nothing", .timeLimit(.minutes(1)))
+    func pairShowsConfirmPairing() async throws {
+        let store = FakeSessionStore()
+        let model = await checkedModel(FakeServer(), store: store)
+        let checked = try #require(model.checkedServer)
+        model.signInMethod = .qrCode
+        model.typeCode()
+        model.pairingCode = "7KQ2-M9XD-PL4R"
+        await model.pair()
+        #expect(model.phase == .confirmPairing(checked, newAnswer))
+        #expect(store.calls.saves.isEmpty)
+        #expect(model.pairingCode.isEmpty)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("A 401 shows the server's message, clears nothing, saves nothing and ends no session", .timeLimit(.minutes(1)))
+    func unauthorizedPairShowsMessage() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongCode))
+        let model = await typingModel(server)
+        await model.pair()
+        #expect(model.signInProblem == .unauthorized(wrongCode))
+        #expect(model.pairingCode == "7kq2 m9xd pl4r")
+        #expect(model.isTypingCode)
+        #expect(model.pairingCodeProblem == nil)
+        #expect(model.phase == .setup)
+        #expect(model.password == " correct horse battery ")
+        #expect(!model.isSigningIn)
+        #expect(server.calls.signOut == 0)
+    }
+
+    @Test("A refusal is gone once Pair finds the code too short, and nothing more is sent", .timeLimit(.minutes(1)))
+    func shortCodeClearsOldRefusal() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongCode))
+        let model = await typingModel(server)
+        await model.pair()
+        #expect(model.signInProblem != nil)
+        model.pairingCode = "7KQ2"
+        await model.pair()
+        #expect(model.signInProblem == nil)
+        #expect(model.pairingCodeProblem != nil)
+        #expect(server.calls.pairings.count == 1)
+    }
+
+    @Test("A 201 that arrives after Change leaves Setup at the server step, saves nothing and signs the new token out", .timeLimit(.minutes(1)))
+    func pairAnswerAfterChangeIsSignedOut() async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = await checkedModel(server, store: store)
+        model.signInMethod = .qrCode
+        model.typeCode()
+        model.pairingCode = "7KQ2-M9XD-PL4R"
+        let clientsBefore = server.calls.clients.count
+        server.answers.duringSignIn = { model.change() }
+        await model.pair()
+        #expect(model.phase == .setup)
+        #expect(model.step == .server)
+        #expect(store.calls.saves.isEmpty)
+        #expect(server.calls.signOut == 1)
+        #expect(Array(server.calls.clients.dropFirst(clientsBefore)) == [
+            .init(origin: localOrigin, token: nil), .init(origin: localOrigin, token: "new-token"),
+        ])
+    }
+
+    @Test("A 201 that arrives after Change and a check of the same server is signed out, and shows nothing", .timeLimit(.minutes(1)))
+    func pairAnswerAfterChangeAndRecheckIsSignedOut() async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = await checkedModel(server, store: store)
+        model.signInMethod = .qrCode
+        model.typeCode()
+        model.pairingCode = "7KQ2-M9XD-PL4R"
+        server.answers.duringSignIn = {
+            model.change()
+            await model.checkServer()
+        }
+        await model.pair()
+        #expect(model.phase == .setup)
+        #expect(model.step == .account)
+        #expect(store.calls.saves.isEmpty)
+        #expect(server.calls.signOut == 1)
+        #expect(model.signInProblem == nil)
+        #expect(!model.isSigningIn)
+    }
+
+    @Test("While a pairing waits, Pair is off and a second one sends nothing", .timeLimit(.minutes(1)))
+    func secondPairWhileWaiting() async {
+        let server = FakeServer()
+        let model = await typingModel(server)
+        server.answers.duringSignIn = {
+            #expect(model.isSigningIn)
+            #expect(!model.canPair)
+            await model.pair()
+            #expect(server.calls.pairings.count == 1)
+        }
+        await model.pair()
+        #expect(server.calls.pairings.count == 1)
+    }
+
+    @Test("Pair is off before a checked server, for Password, until Type the code instead, and for a blank code or Device name", .timeLimit(.minutes(1)))
+    func pairIsOffUntilReady() async {
+        let server = FakeServer()
+        let unchecked = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        unchecked.typeCode()
+        unchecked.pairingCode = "7KQ2M9XDPL4R"
+        #expect(!unchecked.canPair)
+        let model = await checkedModel(server)
+        model.pairingCode = "7KQ2M9XDPL4R"
+        #expect(!model.canPair)
+        await model.pair()
+        model.signInMethod = .qrCode
+        #expect(!model.canPair)
+        await model.pair()
+        model.typeCode()
+        #expect(model.canPair)
+        model.pairingCode = " \n"
+        #expect(!model.canPair)
+        model.pairingCode = "7KQ2M9XDPL4R"
+        model.deviceName = "  "
+        #expect(!model.canPair)
+        await model.pair()
+        model.deviceName = "Work iPhone"
+        model.signInMethod = .password
+        #expect(!model.canPair)
+        await model.pair()
+        #expect(server.calls.pairings.isEmpty)
+    }
+
+    @Test("Pair sends nothing while signed in or on Confirm pairing", .timeLimit(.minutes(1)))
+    func pairOnlyOnSetup() async {
+        let server = FakeServer()
+        let model = await typingModel(server)
+        for phase in [AppModel.Phase.signedIn(alex), confirming] {
+            model.phase = phase
+            await model.pair()
+            #expect(model.phase == phase)
+        }
+        #expect(server.calls.pairings.isEmpty)
+    }
+
+    @Test("Choosing Password stops typing the code and empties it, and Type the code instead starts again", .timeLimit(.minutes(1)))
+    func passwordResetsTyping() async {
+        let model = await typingModel(FakeServer(), code: "7KQ2")
+        await model.pair()
+        #expect(model.isTypingCode)
+        #expect(model.pairingCodeProblem != nil)
+        model.signInMethod = .password
+        #expect(!model.isTypingCode)
+        #expect(model.pairingCode.isEmpty)
+        #expect(model.pairingCodeProblem == nil)
+        model.signInMethod = .qrCode
+        #expect(!model.isTypingCode)
+        model.typeCode()
+        #expect(model.isTypingCode)
+    }
+
+    @Test("Change stops typing the code and empties it", .timeLimit(.minutes(1)))
+    func changeResetsTyping() async {
+        let model = await typingModel(FakeServer())
+        model.change()
+        #expect(!model.isTypingCode)
+        #expect(model.pairingCode.isEmpty)
+        #expect(model.pairingCodeProblem == nil)
+    }
+
+    @Test("A refusal of a typed code doesn't show under Password, or a password's under the code", .timeLimit(.minutes(1)))
+    func refusalsStayWithTheirMethod() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongCode))
+        let model = await typingModel(server)
+        await model.pair()
+        #expect(model.signInProblem != nil)
+        model.signInMethod = .password
+        #expect(model.signInProblem == nil)
+        server.answers.signIn = .failure(APIError.unauthorized(wrongPassword))
+        await model.signIn()
+        #expect(model.signInProblem != nil)
+        model.signInMethod = .qrCode
+        model.typeCode()
+        #expect(model.signInProblem == nil)
     }
 }

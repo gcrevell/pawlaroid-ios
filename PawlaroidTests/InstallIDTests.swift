@@ -138,5 +138,6 @@ private struct SignOutServer: ServerAPI {
     func info() async throws -> ServerInfo { throw APIError.notPawlaroid }
     func me() async throws -> User { throw APIError.notPawlaroid }
     func signIn(username: String, password: String, device: DeviceBody) async throws -> SignInAnswer { throw APIError.notPawlaroid }
+    func signIn(pairingCode: PairingCode, device: DeviceBody) async throws -> SignInAnswer { throw APIError.notPawlaroid }
     func signOut() async throws {}
 }
