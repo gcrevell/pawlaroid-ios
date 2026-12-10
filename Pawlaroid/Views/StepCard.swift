@@ -17,6 +17,7 @@ struct StepCard<Content: View>: View {
     let status: Status
     var values: [Text] = []
     var change: (() -> Void)?
+    var doneImage: String?
     @ViewBuilder let content: Content
 
     @ScaledMetric private var badgeSize = 28.0
@@ -100,7 +101,7 @@ struct StepCard<Content: View>: View {
     private var badge: some View {
         Group {
             switch status {
-            case .done: Image(systemName: "checkmark")
+            case .done: Image(systemName: doneImage ?? "checkmark")
             case .warning: Image(systemName: "exclamationmark.triangle")
             default: Text("\(step)").monospacedDigit()
             }
@@ -118,6 +119,7 @@ struct StepCard<Content: View>: View {
         case .open: (.textOnAccent, .accentDeep)
         case .reached: (.accentColor, .accentColor.opacity(0.1))
         case .warning: (.stateWarning, .stateWarning.opacity(0.15))
+        case .done where doneImage != nil: (.accentColor, .accentColor.opacity(0.1))
         case .done: (.stateSuccess, .stateSuccess.opacity(0.15))
         }
     }
