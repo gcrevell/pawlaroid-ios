@@ -75,7 +75,7 @@ struct AccountCard: View {
             .task(id: model.pairingCodeProblemCount) {
                 if let problem { AccessibilityNotification.Announcement(problem).post() }
             }
-            problemCallout
+            SignInProblemCallout()
         }
         .task { codeFocused.wrappedValue = true }
     }
@@ -97,15 +97,19 @@ struct AccountCard: View {
                     .submitLabel(.next)
                     .onSubmit { deviceNameFocused.wrappedValue = true }
             }
-            problemCallout
+            SignInProblemCallout()
         }
     }
+}
 
-    @ViewBuilder private var problemCallout: some View {
+struct SignInProblemCallout: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
         if let problem = model.signInProblem {
             Callout(.error, message: problem.message, systemImage: Self.systemImage(for: problem))
                 .padding(.top, 2)
-                .id(Self.problemID)
+                .id(AccountCard.problemID)
         }
     }
 

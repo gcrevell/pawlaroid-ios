@@ -1,12 +1,22 @@
 import SwiftUI
 
 struct PairingDetailsCards: View {
+    @Environment(AppModel.self) private var model
     let link: PairLink
 
     var body: some View {
+        let origin = Text(link.server.origin).monospaced()
         StepCard(
-            step: 1, title: "Server, from the QR code", status: .done,
-            values: [Text(link.server.origin).monospaced()], doneImage: "qrcode") {}
+            step: 1, title: "Server, from the QR code", status: model.serverProblem == nil ? .done : .warning,
+            values: [origin], doneImage: "qrcode") {
+            if let problem = model.serverProblem {
+                VStack(alignment: .leading, spacing: 10) {
+                    origin.font(.subheadline)
+                    Callout(.error, title: problem.title, message: problem.message, systemImage: problem.systemImage)
+                        .id(ServerCard.problemID)
+                }
+            }
+        }
         StepCard(step: 2, title: "Account", status: .reached) {
             VStack(alignment: .leading, spacing: 12) {
                 SignInMethodPicker(selection: .constant(.qrCode)).disabled(true)
@@ -17,6 +27,7 @@ struct PairingDetailsCards: View {
                         .foregroundStyle(Color.textMuted)
                         .padding(.horizontal, 4)
                         .accessibilityHidden(true)
+                    SignInProblemCallout()
                 }
             }
         }

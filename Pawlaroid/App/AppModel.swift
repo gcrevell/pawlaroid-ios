@@ -82,6 +82,14 @@ final class AppModel {
             }
         }
 
+        init?(_ error: any Error, at server: ServerAddress) {
+            switch error {
+            case is CancellationError: return nil
+            case APIError.unreachable: self = .unreachable(isLocal: server.isLocal)
+            default: self = .notPawlaroid
+            }
+        }
+
         var systemImage: String? {
             switch self {
             case .refused(.plainHTTPNotLocal): "lock.open"
@@ -96,6 +104,7 @@ final class AppModel {
             guard phase != oldValue else { return }
             saveFailed = false
             linkProblem = nil
+            if phase != .setup { pairingLink = nil }
         }
     }
     var address = "" {
@@ -165,10 +174,11 @@ final class AppModel {
     }
 
     var canPair: Bool {
-        step == .account && isTypingCode && !trimmedPairingCode.isEmpty && !isSigningIn && !trimmedDeviceName.isEmpty
+        guard !isSigningIn, !trimmedDeviceName.isEmpty else { return false }
+        return pairingLink != nil || step == .account && isTypingCode && !trimmedPairingCode.isEmpty
     }
 
-    var canSubmit: Bool { isTypingCode ? canPair : canSignIn }
+    var canSubmit: Bool { pairingLink != nil || isTypingCode ? canPair : canSignIn }
 
     private var trimmedPairingCode: String {
         pairingCode.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -206,12 +216,9 @@ final class AppModel {
         do {
             info = try await makeClient(origin, nil).info()
         } catch {
-            guard checkAttempt == attempt, typed == address, checkedServer == before else { return }
-            switch error {
-            case is CancellationError: return
-            case APIError.unreachable: serverProblem = .unreachable(isLocal: server.isLocal)
-            default: serverProblem = .notPawlaroid
-            }
+            guard checkAttempt == attempt, typed == address, checkedServer == before,
+                let problem = ServerProblem(error, at: server) else { return }
+            serverProblem = problem
             checkedServer = nil
             return
         }
@@ -230,6 +237,7 @@ final class AppModel {
             link = opened
         } catch {
             guard phase == .setup else { return }
+            if pairingLink != nil { endPairingAttempt() }
             pairingLink = nil
             linkProblem = error
             return
@@ -243,7 +251,7 @@ final class AppModel {
         address = ""
         password = ""
         checkAttempt = nil
-        signInAttempt = nil
+        endPairingAttempt()
         checkedServer = nil
         linkProblem = nil
         pairingLink = link
@@ -252,8 +260,14 @@ final class AppModel {
     }
 
     func cancelPairing() {
-        signInAttempt = nil
+        endPairingAttempt()
         pairingLink = nil
+    }
+
+    private func endPairingAttempt() {
+        signInAttempt = nil
+        serverProblem = nil
+        signInProblem = nil
     }
 
     func typeCode() {
@@ -269,32 +283,45 @@ final class AppModel {
     }
 
     func signIn() async {
-        guard phase == .setup, canSignIn else { return }
-        let signedIn = await signIn { try await $0.signIn(username: username, password: password, device: $1) }
+        guard phase == .setup, canSignIn, let checked = checkedServer else { return }
+        let signedIn = await signIn(to: checked.address, knownInfo: checked.info) {
+            try await $0.signIn(username: username, password: password, device: $1)
+        }
         if signedIn { password = "" } else if case .unauthorized = signInProblem { password = "" }
     }
 
     func submit() async {
-        if isTypingCode { await pair() } else { await signIn() }
+        if pairingLink != nil || isTypingCode { await pair() } else { await signIn() }
     }
 
     func pair() async {
         guard phase == .setup, canPair else { return }
         signInProblem = nil
+        if let link = pairingLink {
+            serverProblem = nil
+            await signIn(to: link.server, knownInfo: nil) { try await $0.signIn(pairingCode: link.code, device: $1) }
+            return
+        }
+        guard let checked = checkedServer else { return }
         guard let code = PairingCode(pairingCode) else {
             pairingCodeProblem = "A pairing code has 12 letters and numbers"
             pairingCodeProblemCount += 1
             return
         }
-        if await signIn(sending: { try await $0.signIn(pairingCode: code, device: $1) }) { pairingCode = "" }
+        let paired = await signIn(to: checked.address, knownInfo: checked.info) {
+            try await $0.signIn(pairingCode: code, device: $1)
+        }
+        if paired { pairingCode = "" }
     }
 
     @discardableResult
-    private func signIn(sending request: (any ServerAPI, DeviceBody) async throws -> SignInAnswer) async -> Bool {
-        guard let server = checkedServer else { return false }
+    private func signIn(
+        to server: ServerAddress, knownInfo: ServerInfo?,
+        sending request: (any ServerAPI, DeviceBody) async throws -> SignInAnswer
+    ) async -> Bool {
         signInProblem = nil
-        guard let origin = URL(string: server.address.origin) else {
-            preconditionFailure("ServerAddress made the origin \(server.address.origin), which isn't a URL. Fix ServerAddress to refuse it.")
+        guard let origin = URL(string: server.origin) else {
+            preconditionFailure("ServerAddress made the origin \(server.origin), which isn't a URL. Fix ServerAddress to refuse it.")
         }
         let device: DeviceBody
         do {
@@ -304,9 +331,23 @@ final class AppModel {
         }
         let attempt = UUID()
         signInAttempt = attempt
+        let client = makeClient(origin, nil)
+        let info: ServerInfo
+        if let knownInfo {
+            info = knownInfo
+        } else {
+            do {
+                info = try await client.info()
+            } catch {
+                guard finish(attempt), let problem = ServerProblem(error, at: server) else { return false }
+                serverProblem = problem
+                return false
+            }
+            guard signInAttempt == attempt else { return false }
+        }
         let answer: SignInAnswer
         do {
-            answer = try await request(makeClient(origin, nil), device)
+            answer = try await request(client, device)
         } catch {
             guard finish(attempt), let error = error as? APIError else { return false }
             signInProblem = error
@@ -316,7 +357,7 @@ final class AppModel {
             try? await makeClient(origin, answer.token).signOut()
             return false
         }
-        phase = .confirmPairing(server, answer)
+        phase = .confirmPairing(CheckedServer(address: server, info: info), answer)
         return true
     }
 
