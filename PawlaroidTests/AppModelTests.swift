@@ -163,7 +163,7 @@ private final class WaitingServer: InfoOnlyServer, Sendable {
     let infoWasCalled: AsyncStream<Void>
     private let signal: AsyncStream<Void>.Continuation
     private let asked = Mutex<[URL]>([])
-    private let waiting = Mutex<CheckedContinuation<ServerInfo, any Error>?>(nil)
+    private let waiting = Mutex<[CheckedContinuation<ServerInfo, any Error>]>([])
     private let firstAnswer: ServerInfo?
     private let calls = Mutex(0)
 
@@ -182,7 +182,7 @@ private final class WaitingServer: InfoOnlyServer, Sendable {
     func info() async throws -> ServerInfo {
         if let firstAnswer, calls.withLock({ $0 += 1; return $0 }) == 1 { return firstAnswer }
         return try await withCheckedThrowingContinuation { continuation in
-            waiting.withLock { $0 = continuation }
+            waiting.withLock { $0.append(continuation) }
             signal.yield()
         }
     }
@@ -196,10 +196,7 @@ private final class WaitingServer: InfoOnlyServer, Sendable {
     }
 
     private func takeWaiting() -> CheckedContinuation<ServerInfo, any Error>? {
-        waiting.withLock { state in
-            defer { state = nil }
-            return state
-        }
+        waiting.withLock { $0.isEmpty ? nil : $0.removeFirst() }
     }
 }
 
@@ -1404,5 +1401,202 @@ struct AppModelTests {
 
         let blank = await typingModel(server, code: "")
         #expect(!blank.canSubmit)
+    }
+
+    private let exampleLink = URL(string: "pawlaroid://pair?server=http%3A%2F%2F192.168.1.20%3A7875&code=7KQ2-M9XD-PL4R")!
+    private let plainHTTPLink = URL(string: "pawlaroid://pair?server=http%3A%2F%2Fpi.lan%3A7875&code=7KQ2-M9XD-PL4R")!
+
+    @Test("The example link opens Pairing details with its server and code, at card 1", .timeLimit(.minutes(1)))
+    func exampleLinkOpensPairingDetails() async throws {
+        let model = AppModel(sessionStore: FakeSessionStore())
+        await model.open(exampleLink)
+        let link = try #require(model.pairingLink)
+        #expect(link.server.origin == "http://192.168.1.20:7875")
+        #expect(link.code.value == "7KQ2M9XDPL4R")
+        #expect(model.phase == .setup)
+        #expect(model.linkProblem == nil)
+    }
+
+    @Test("A link that can't be used shows its problem on Setup until the address changes or a good link opens", .timeLimit(.minutes(1)))
+    func badLinkShowsProblem() async {
+        let model = AppModel(sessionStore: FakeSessionStore())
+        await model.open(plainHTTPLink)
+        #expect(model.linkProblem == .server(.plainHTTPNotLocal(host: "pi.lan")))
+        #expect(model.pairingLink == nil)
+        model.address = "pi"
+        #expect(model.linkProblem == nil)
+
+        await model.open(plainHTTPLink)
+        await model.open(exampleLink)
+        #expect(model.linkProblem == nil)
+        await model.open(plainHTTPLink)
+        #expect(model.pairingLink == nil)
+        #expect(model.linkProblem != nil)
+    }
+
+    @Test("A check clears a link's problem", .timeLimit(.minutes(1)))
+    func checkClearsLinkProblem() async {
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: FakeServer().makeClient(for:token:))
+        await model.open(plainHTTPLink)
+        await model.checkServer()
+        #expect(model.linkProblem == nil)
+    }
+
+    @Test("Another URL changes nothing", .timeLimit(.minutes(1)), arguments: [
+        "https://example.com/pair?server=http%3A%2F%2F192.168.1.20%3A7875&code=7KQ2-M9XD-PL4R",
+        "pawlaroid://devices?server=http%3A%2F%2F192.168.1.20%3A7875&code=7KQ2-M9XD-PL4R",
+        "otherapp://pair?server=http%3A%2F%2F192.168.1.20%3A7875&code=7KQ2-M9XD-PL4R",
+    ])
+    func otherURLIgnored(url: String) async throws {
+        let model = AppModel(sessionStore: FakeSessionStore())
+        model.address = "pi.local"
+        await model.open(try #require(URL(string: url)))
+        #expect(model.pairingLink == nil)
+        #expect(model.linkProblem == nil)
+        #expect(model.address == "pi.local")
+    }
+
+    @Test("A link mid-setup replaces the checked server, password and typed code, and keeps the Device name", .timeLimit(.minutes(1)))
+    func linkReplacesForm() async {
+        let server = FakeServer()
+        server.answers.signIn = .failure(APIError.unauthorized(wrongCode))
+        let model = await typingModel(server)
+        model.deviceName = "Work iPhone"
+        await model.pair()
+        #expect(model.signInProblem != nil)
+        await model.open(exampleLink)
+        #expect(model.pairingLink != nil)
+        #expect(model.signInProblem == nil)
+        #expect(model.signInMethod == .password)
+        #expect(model.username == "alex")
+        #expect(model.checkedServer == nil)
+        #expect(model.step == .server)
+        #expect(model.address == "")
+        #expect(model.password == "")
+        #expect(model.pairingCode == "")
+        #expect(!model.isTypingCode)
+        #expect(model.deviceName == "Work iPhone")
+    }
+
+    @Test("A link while signed in is ignored, whether it can be used or not", .timeLimit(.minutes(1)), arguments: [true, false])
+    func linkIgnoredWhileSignedIn(isGood: Bool) async {
+        let model = AppModel(sessionStore: FakeSessionStore(.success(alex)))
+        await model.open(isGood ? exampleLink : plainHTTPLink)
+        #expect(model.phase == .signedIn(alex))
+        #expect(model.pairingLink == nil)
+        #expect(model.linkProblem == nil)
+    }
+
+    @Test("Cancel on Pairing details goes back to Welcome", .timeLimit(.minutes(1)))
+    func cancelGoesToWelcome() async {
+        let model = AppModel(sessionStore: FakeSessionStore())
+        await model.open(exampleLink)
+        model.cancelPairing()
+        #expect(model.pairingLink == nil)
+        #expect(model.step == .server)
+        #expect(!model.isSigningIn)
+        #expect(!model.isChecking)
+    }
+
+    @Test("A link on Confirm pairing signs the unsaved session out, saves nothing and shows Pairing details", .timeLimit(.minutes(1)))
+    func linkOnConfirmPairing() async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = AppModel(sessionStore: store, makeClient: server.makeClient(for:token:))
+        model.phase = confirming
+        await model.open(exampleLink)
+        #expect(server.calls.clients == [.init(origin: localOrigin, token: "new-token")])
+        #expect(server.calls.signOut == 1)
+        #expect(store.calls.saves.isEmpty)
+        #expect(model.phase == .setup)
+        #expect(model.pairingLink != nil)
+    }
+
+    @Test("A bad link on Confirm pairing is ignored", .timeLimit(.minutes(1)))
+    func badLinkOnConfirmPairing() async {
+        let server = FakeServer()
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        model.phase = confirming
+        await model.open(plainHTTPLink)
+        #expect(model.phase == confirming)
+        #expect(server.calls.signOut == 0)
+    }
+
+    @Test("A 201 that arrives after a link opened signs the new token out and keeps Pairing details", .timeLimit(.minutes(1)))
+    func answerAfterLinkIsSignedOut() async {
+        let server = FakeServer()
+        let store = FakeSessionStore()
+        let model = await checkedModel(server, store: store)
+        server.answers.duringSignIn = { await model.open(self.exampleLink) }
+        await model.signIn()
+        #expect(model.phase == .setup)
+        #expect(model.pairingLink != nil)
+        #expect(!model.isSigningIn)
+        #expect(store.calls.saves.isEmpty)
+        #expect(server.calls.signOut == 1)
+        #expect(server.calls.clients.last == .init(origin: localOrigin, token: "new-token"))
+    }
+
+    @Test("A check that answers after a link opened is dropped", .timeLimit(.minutes(1)))
+    func checkAnswerAfterLinkIsDropped() async {
+        let server = WaitingServer()
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        model.address = "192.168.1.20:7875"
+        var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
+        let check = Task { await model.checkServer() }
+        await infoWasCalled.next()
+        await model.open(exampleLink)
+        server.answer(with: pawlaroid)
+        await check.value
+        #expect(model.checkedServer == nil)
+        #expect(model.pairingLink != nil)
+    }
+
+    @Test("A check in flight when a link opens stops spinning, and its late answer changes nothing", .timeLimit(.minutes(1)))
+    func checkInFlightWhenLinkOpens() async {
+        let server = WaitingServer()
+        let model = AppModel(sessionStore: FakeSessionStore(), makeClient: server.makeClient(for:token:))
+        model.address = "192.168.1.20:7875"
+        var infoWasCalled = server.infoWasCalled.makeAsyncIterator()
+        let check = Task { await model.checkServer() }
+        await infoWasCalled.next()
+        #expect(model.isChecking)
+        await model.open(exampleLink)
+        model.cancelPairing()
+        #expect(!model.isChecking)
+        model.address = "192.168.1.20:7875"
+        #expect(model.canCheck)
+        let newer = Task { await model.checkServer() }
+        await infoWasCalled.next()
+        server.answer(with: pawlaroid)
+        await check.value
+        #expect(model.checkedServer == nil)
+        #expect(model.isChecking)
+        server.answer(with: pawlaroid)
+        await newer.value
+        #expect(model.step == .account)
+        #expect(!model.isChecking)
+    }
+
+    @Test("A bad link's problem goes away when the phase changes", .timeLimit(.minutes(1)))
+    func linkProblemEndsWithPhase() async {
+        let model = AppModel(sessionStore: FakeSessionStore())
+        await model.open(plainHTTPLink)
+        model.phase = .signedIn(alex)
+        model.phase = .setup
+        #expect(model.linkProblem == nil)
+    }
+
+    @Test("Each refusal's reason ends with what to do", arguments: [
+        (PairLink.Refusal.server(.plainHTTPNotLocal(host: "pi.lan")), "It points at pi.lan over plain http, which only works for a local address. Set up https on the server, then make a new code on the Devices page."),
+        (.server(.path), "Its server should be only an address, with no username, path, query or #. Make a new code on the Devices page."),
+        (.server(.empty), "It has no server. Make a new code on the Devices page."),
+        (.serverWithoutScheme, "Its server isn't an http:// or https:// address. Make a new code on the Devices page."),
+        (.missingCode, "It has no pairing code. Make a new code on the Devices page."),
+        (.invalidCode, "Its pairing code isn't 12 letters and numbers. Make a new code on the Devices page."),
+    ])
+    func refusalWording(refusal: PairLink.Refusal, message: String) {
+        #expect(refusal.title == "This pairing link can't be used")
+        #expect(refusal.message == message)
     }
 }
