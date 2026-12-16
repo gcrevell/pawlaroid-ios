@@ -35,7 +35,9 @@ scripts/testflight
 
 It archives a Release build and uploads it. It picks the team and bundle ID the same way `scripts/run-on-phone` does. It also reads `DEVELOPMENT_TEAM` and `BUNDLE_ID` from a `.env` file at the top of your checkout, if there is one. Git ignores it, and builds from worktrees read it too. Once App Store Connect finishes processing, the build shows up under **TestFlight**.
 
-A build of a commit that the Version workflow tagged `v2026.12.19` is version 2026.12.19. A build from a branch is the next version `main` hasn't used this month, 2026.12.20 in that case. Build numbers count up from 1 for each version, and the script records each upload under `refs/testflight/` in your clone. `scripts/testflight --dry-run` prints the version and build number without building anything.
+Xcode's sign-in can lapse, and the upload then fails with "Failed to Use Accounts". To sign and upload without it, create an API key with the Admin role in App Store Connect under [Users and Access › Integrations](https://appstoreconnect.apple.com/access/integrations/api). Save its `.p8` file as `~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8`, and put `ASC_KEY_ID=<key ID>` and `ASC_ISSUER_ID=<issuer ID>` in `.env`. If the file is somewhere else, set `ASC_KEY_PATH` to its full path.
+
+A build of a commit that the Version workflow tagged `v2026.12.19` is version 2026.12.19. A build from a branch is the next version `main` hasn't used this month, 2026.12.20 in that case. Each build number is one more than the highest that version has used. The script records each upload under `refs/testflight/` in your clone, and with an API key it also asks App Store Connect, so a fresh clone or another Mac carries on from there. `scripts/testflight --dry-run` prints the version and build number without building anything.
 
 `scripts/testflight` is shared by all of gcrevell's iOS apps, copied from the private `gcrevell/ios-template`, so change it there first. What's specific to Pawlaroid is in `scripts/testflight.conf`. The **TestFlight** action in `t3.json` runs it from [T3 Code](https://t3.codes).
 

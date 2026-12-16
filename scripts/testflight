@@ -7,12 +7,17 @@
 #
 # Version: a commit tagged vYYYY.M.N by the Version workflow uses its tag. On main, an untagged commit
 # stops the script. A branch uses the next number main hasn't used this month (UTC).
-# Build number: counts up from 1 for each version. Each upload is recorded as
-# refs/testflight/<version>/<build> in the clone, which its worktrees share, so a fresh clone starts at 1.
+# Build number: one more than the highest for that version among the uploads recorded in this clone and, with
+# an API key, the builds App Store Connect has. Each upload is recorded as refs/testflight/<version>/<build>
+# in the clone, which its worktrees share.
 #
-# Usage: [DEVELOPMENT_TEAM=<team ID>] [BUNDLE_ID=<bundle ID>] scripts/testflight [--dry-run]
-# Either variable can instead go in a gitignored .env at the top of the main checkout, as NAME=value lines.
+# Usage: [DEVELOPMENT_TEAM=<team ID>] [BUNDLE_ID=<bundle ID>] [ASC_KEY_ID=<key ID> ASC_ISSUER_ID=<issuer ID>
+#   [ASC_KEY_PATH=<path to .p8>]] scripts/testflight [--dry-run]
+# Any of these can instead go in a gitignored .env at the top of the main checkout, as NAME=value lines.
 # Without DEVELOPMENT_TEAM, it uses the one team signed in to Xcode. Without BUNDLE_ID, the project's own.
+# ASC_KEY_ID and ASC_ISSUER_ID are an App Store Connect API key's, from Users and Access > Integrations, and
+# ASC_KEY_PATH defaults to ~/.appstoreconnect/private_keys/AuthKey_<ASC_KEY_ID>.p8. With a key, Xcode signs
+# and uploads with it instead of the Apple Account signed in to Xcode.
 # --dry-run prints the version and build number it would upload, and stops there.
 set -euo pipefail
 
@@ -42,6 +47,85 @@ source "$conf"
 dry_run=false
 [[ "${1:-}" == --dry-run ]] && dry_run=true
 
+api_key=()
+if [[ -n "${ASC_KEY_ID:-}${ASC_ISSUER_ID:-}${ASC_KEY_PATH:-}" ]]; then
+  : "${ASC_KEY_ID:?Set ASC_KEY_ID to the ID of an App Store Connect API key, or remove the other ASC_ settings to use the Apple Account signed in to Xcode.}"
+  : "${ASC_ISSUER_ID:?Set ASC_ISSUER_ID to the issuer ID above the keys in App Store Connect, under Users and Access > Integrations.}"
+  ASC_KEY_PATH="${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8}"
+  ASC_KEY_PATH="${ASC_KEY_PATH/#\~/$HOME}"
+  if [[ $ASC_KEY_PATH != /* || ! -f $ASC_KEY_PATH ]]; then
+    echo "No API key at $ASC_KEY_PATH. Put the .p8 file from App Store Connect there, or set ASC_KEY_PATH to its full path." >&2
+    exit 1
+  fi
+  api_key=(-authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+fi
+
+# Prints the highest build number App Store Connect has for a bundle ID and version, or 0 if it has none.
+last_uploaded_build() {
+  swift - "$ASC_KEY_PATH" "$ASC_KEY_ID" "$ASC_ISSUER_ID" "$1" "$2" <<'SWIFT'
+import CryptoKit
+import Foundation
+
+let (keyPath, keyID, issuerID, bundleID, version) = (
+    CommandLine.arguments[1], CommandLine.arguments[2], CommandLine.arguments[3], CommandLine.arguments[4], CommandLine.arguments[5]
+)
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(1)
+}
+
+func base64URL(_ data: Data) -> String {
+    data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+}
+
+let key: P256.Signing.PrivateKey
+do {
+    key = try P256.Signing.PrivateKey(pemRepresentation: String(contentsOfFile: keyPath, encoding: .utf8))
+} catch {
+    fail("Couldn't read the API key at \(keyPath) (\(error)). Download a new key from App Store Connect.")
+}
+let now = Int(Date().timeIntervalSince1970)
+let header = try JSONSerialization.data(withJSONObject: ["alg": "ES256", "kid": keyID, "typ": "JWT"])
+let claims = try JSONSerialization.data(withJSONObject: ["iss": issuerID, "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"])
+let unsigned = base64URL(header) + "." + base64URL(claims)
+let token = unsigned + "." + base64URL(try key.signature(for: Data(unsigned.utf8)).rawRepresentation)
+
+/// Each resource the API lists from `path`, following every page.
+func list(_ path: String, _ query: [String: String]) async throws -> [[String: Any]] {
+    var components = URLComponents(string: "https://api.appstoreconnect.apple.com" + path)!
+    components.queryItems = query.map { URLQueryItem(name: $0, value: $1) } + [URLQueryItem(name: "limit", value: "200")]
+    var next = components.url
+    var resources: [[String: Any]] = []
+    while let url = next {
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            fail("App Store Connect answered \(status) to \(path): \(String(decoding: data, as: UTF8.self)). Check ASC_KEY_ID and ASC_ISSUER_ID, and that the key has the Admin role.")
+        }
+        let page = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        resources += page["data"] as? [[String: Any]] ?? []
+        next = ((page["links"] as? [String: Any])?["next"] as? String).flatMap(URL.init(string:))
+    }
+    return resources
+}
+
+func attribute(_ name: String, of resource: [String: Any]) -> String? {
+    (resource["attributes"] as? [String: Any])?[name] as? String
+}
+
+let apps = try await list("/v1/apps", ["filter[bundleId]": bundleID, "fields[apps]": "bundleId"])
+guard let app = apps.first(where: { attribute("bundleId", of: $0) == bundleID }), let appID = app["id"] as? String else {
+    fail("App Store Connect has no app with the bundle ID \(bundleID). Create it there under Apps > + > New App.")
+}
+let builds = try await list("/v1/builds", ["filter[app]": appID, "filter[preReleaseVersion.version]": version, "fields[builds]": "version"])
+print(builds.compactMap { attribute("version", of: $0).flatMap(Int.init) }.max() ?? 0)
+SWIFT
+}
+
 git fetch --quiet --tags origin
 
 version_tag="$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | head -1)"
@@ -65,6 +149,16 @@ for ref in $(git for-each-ref --format='%(refname)' "refs/testflight/$version/")
   n="${ref##*/}"
   if [[ $n =~ ^[0-9]+$ ]] && (( n > last_build )); then last_build=$n; fi
 done
+if (( ${#api_key[@]} )); then
+  bundle_id="${BUNDLE_ID:-}"
+  if [[ -z "$bundle_id" ]]; then
+    bundle_id="$(xcodebuild -showBuildSettings -project "$app.xcodeproj" -scheme "$app" -configuration Release 2>/dev/null |
+      awk -v target="target $app:" '/^Build settings for/ { ours = index($0, target) > 0 } ours && $1 == "PRODUCT_BUNDLE_IDENTIFIER" { print $3; exit }')"
+  fi
+  [[ -n "$bundle_id" ]] || { echo "Couldn't read $app's bundle ID from $app.xcodeproj. Set BUNDLE_ID." >&2; exit 1; }
+  uploaded="$(last_uploaded_build "$bundle_id" "$version")"
+  if (( uploaded > last_build )); then last_build=$uploaded; fi
+fi
 build_number=$((last_build + 1))
 
 if $dry_run; then
@@ -111,6 +205,7 @@ xcodebuild archive \
   -destination 'generic/platform=iOS' \
   -archivePath "$archive" \
   -allowProvisioningUpdates \
+  ${api_key[@]+"${api_key[@]}"} \
   "${settings[@]}"
 
 echo "Uploading $app version $version, build $build_number to App Store Connect"
@@ -118,7 +213,8 @@ xcodebuild -exportArchive \
   -archivePath "$archive" \
   -exportOptionsPlist "$export_options" \
   -exportPath build/export \
-  -allowProvisioningUpdates
+  -allowProvisioningUpdates \
+  ${api_key[@]+"${api_key[@]}"}
 
 git update-ref "refs/testflight/$version/$build_number" HEAD
 
