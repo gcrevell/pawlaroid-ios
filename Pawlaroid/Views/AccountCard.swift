@@ -21,7 +21,7 @@ struct AccountCard: View {
     private var content: some View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 12) {
-            SignInMethodPicker(selection: $model.signInMethod).disabled(model.isSigningIn)
+            SegmentedPicker(signInMethod: $model.signInMethod).disabled(model.isSigningIn)
             switch model.signInMethod {
             case .password: fields
             case .qrCode: qrCode
@@ -40,7 +40,7 @@ struct AccountCard: View {
                 } label: {
                     Label("Type the code instead", systemImage: "keyboard")
                 }
-                .buttonStyle(GrayCapsuleButtonStyle())
+                .buttonStyle(.grayCapsule)
             }
         }
     }
@@ -138,5 +138,13 @@ struct SignInProblemCallout: View {
         case .unreachable: "wifi.exclamationmark"
         default: nil
         }
+    }
+}
+
+extension SegmentedPicker where Value == AppModel.SignInMethod {
+    init(signInMethod selection: Binding<AppModel.SignInMethod>) {
+        self.init("Sign in with", selection: selection, segments: [
+            .init("Password", systemImage: "key", value: .password), .init("QR code", systemImage: "qrcode", value: .qrCode),
+        ])
     }
 }

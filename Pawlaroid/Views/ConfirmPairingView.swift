@@ -102,7 +102,7 @@ struct ConfirmPairingView: View {
             .controlSize(.extraLarge)
             .tint(.accentPrimaryDeep)
             Button("Don't back up", action: decline)
-                .buttonStyle(GrayCapsuleButtonStyle())
+                .buttonStyle(.grayCapsule)
             Text("Don't back up signs this \(deviceName) out of the server again.")
                 .font(.footnote)
                 .foregroundStyle(Color.textMuted)
