@@ -1,3 +1,4 @@
+import SatelliteNebula
 import SwiftUI
 
 /// One of Setup's numbered cards. It shows its `content` only while open, reached or warning, and
@@ -116,7 +117,7 @@ struct StepCard<Content: View>: View {
     private var badgeColors: (foreground: Color, background: Color) {
         switch status {
         case .dimmed: (.textMuted, .primary.opacity(0.08))
-        case .open: (.textOnAccent, .accentDeep)
+        case .open: (.textOnAccent, .accentPrimaryDeep)
         case .reached: (.accentColor, .accentColor.opacity(0.1))
         case .warning: (.stateWarning, .stateWarning.opacity(0.15))
         case .done where doneImage != nil: (.accentColor, .accentColor.opacity(0.1))

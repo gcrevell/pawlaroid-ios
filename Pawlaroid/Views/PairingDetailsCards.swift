@@ -1,3 +1,4 @@
+import SatelliteNebula
 import SwiftUI
 
 struct PairingDetailsCards: View {
