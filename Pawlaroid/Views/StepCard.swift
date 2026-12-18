@@ -4,7 +4,7 @@ import SwiftUI
 /// One of Setup's numbered cards. It shows its `content` only while open, reached or warning, and
 /// Change only when given a `change` action. A warning card is drawn like an open one, with Change
 /// where the aside goes. A reached card is drawn like an open one with the plain accent badge, for a
-/// step filled in along with the current one. Put `.stepCardAnimation(value:)` on the stack holding
+/// step filled in along with the current one. Put `.animationUnlessReduceMotion(value:)` on the stack holding
 /// the cards, so the ones below a card that collapses move with it.
 struct StepCard<Content: View>: View {
     enum Status {
@@ -30,7 +30,7 @@ struct StepCard<Content: View>: View {
         }
         .padding(insets)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.surfacePanel, in: .rect(cornerRadius: 26))
+        .background(Color.surfacePanel, in: .rect(cornerRadius: CornerRadius.card))
         .disabled(status == .dimmed)
     }
 
@@ -116,28 +116,13 @@ struct StepCard<Content: View>: View {
 
     private var badgeColors: (foreground: Color, background: Color) {
         switch status {
-        case .dimmed: (.textMuted, .primary.opacity(0.08))
+        case .dimmed: (.textMuted, .controlFill)
         case .open: (.textOnAccent, .accentPrimaryDeep)
-        case .reached: (.accentColor, .accentColor.opacity(0.1))
-        case .warning: (.stateWarning, .stateWarning.opacity(0.15))
-        case .done where doneImage != nil: (.accentColor, .accentColor.opacity(0.1))
-        case .done: (.stateSuccess, .stateSuccess.opacity(0.15))
+        case .reached: (.accentColor, Color.accentColor.faintTint)
+        case .warning: (.stateWarning, Color.stateWarning.tint)
+        case .done where doneImage != nil: (.accentColor, Color.accentColor.faintTint)
+        case .done: (.stateSuccess, Color.stateSuccess.tint)
         }
-    }
-}
-
-private struct StepCardAnimation: ViewModifier {
-    let value: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content.animation(reduceMotion ? nil : .smooth, value: value)
-    }
-}
-
-extension View {
-    func stepCardAnimation(value: Int) -> some View {
-        modifier(StepCardAnimation(value: value))
     }
 }
 
@@ -152,7 +137,7 @@ private let address = Text("\(Text("192.168.1.20:7875").monospaced()) · Pawlaro
         StepCard(step: 2, title: "Account", status: .open) {
             Text("Username").foregroundStyle(Color.textSecondary).padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.primary.opacity(0.08), in: .rect(cornerRadius: 14))
+                .background(Color.controlFill, in: .rect(cornerRadius: CornerRadius.field))
         }
         StepCard(step: 3, title: "This iPhone", status: .reached) {
             Text("How this iPhone appears on the Devices page.").font(.footnote).foregroundStyle(Color.textMuted)
@@ -178,7 +163,7 @@ private let address = Text("\(Text("192.168.1.20:7875").monospaced()) · Pawlaro
             }
         }
     }
-    .stepCardAnimation(value: current)
+    .animationUnlessReduceMotion(value: current)
     .padding(16)
     .frame(maxHeight: .infinity, alignment: .top)
     .background(Color.surfacePage)
