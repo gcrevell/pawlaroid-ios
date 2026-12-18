@@ -30,3 +30,6 @@ Secrets.xcconfig
 
 # From gcrevell/ios-template
 *.xcresult
+
+# Xcode resolves it from the exact version pinned in project.pbxproj
+*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved

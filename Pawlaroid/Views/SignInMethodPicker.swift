@@ -1,3 +1,4 @@
+import SatelliteNebula
 import SwiftUI
 
 /// Password and QR code, side by side, or one above the other at accessibility text sizes. SwiftUI's

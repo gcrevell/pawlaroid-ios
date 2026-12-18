@@ -1,4 +1,5 @@
 import CoreImage.CIFilterBuiltins
+import SatelliteNebula
 import SwiftUI
 
 /// A still of the Camera app showing "Open in Pawlaroid" under the Devices page's QR code. It's a

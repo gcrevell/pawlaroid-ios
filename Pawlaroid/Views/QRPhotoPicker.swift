@@ -1,4 +1,5 @@
 import PhotosUI
+import SatelliteNebula
 import SwiftUI
 
 struct QRPhotoPicker: View {
@@ -14,7 +15,7 @@ struct QRPhotoPicker: View {
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
         .controlSize(.extraLarge)
-        .tint(.accentDeep)
+        .tint(.accentPrimaryDeep)
         .task(id: picked) {
             guard let item = picked else { return }
             let data = try? await item.loadTransferable(type: Data.self)

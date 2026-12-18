@@ -4,6 +4,7 @@ SwiftUI app for the Pawlaroid photo backup server (`gcrevell/pawlaroid-server`).
 
 ## Things that are easy to get wrong
 
+- Colors, and the views shared with gcrevell's other iOS apps, come from the `SatelliteNebula` package in gcrevell/theme. Change them there, then bump the version `project.pbxproj` pins.
 - The project uses a synchronized folder group, so files added under `Pawlaroid/` are picked up without editing `project.pbxproj`.
 - This repo is public. Keep personal domains, hostnames and team IDs out of it, which is why the bundle ID is `com.pawlaroid.Pawlaroid`.
 - Don't set `DEVELOPMENT_TEAM` in the project. The team is picked in Xcode.

@@ -1,3 +1,4 @@
+import SatelliteNebula
 import SwiftUI
 
 struct ConfirmPairingView: View {
@@ -99,7 +100,7 @@ struct ConfirmPairingView: View {
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
             .controlSize(.extraLarge)
-            .tint(.accentDeep)
+            .tint(.accentPrimaryDeep)
             Button("Don't back up", action: decline)
                 .buttonStyle(GrayCapsuleButtonStyle())
             Text("Don't back up signs this \(deviceName) out of the server again.")
