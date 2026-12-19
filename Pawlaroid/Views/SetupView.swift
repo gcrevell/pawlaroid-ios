@@ -36,7 +36,7 @@ struct SetupView: View {
                 }
                 .padding(.horizontal, 16)
                 if model.step == .server && model.pairingLink == nil {
-                    Callout(.tip, message: "Have Pawlaroid's Devices page open? Point the Camera app at its QR code and Pawlaroid fills all of this in.", announces: false)
+                    Callout(.tip, message: "Have Pawlaroid's Devices page open? Point the Camera app at its QR code and Pawlaroid fills all of this in.", systemImage: "qrcode", announces: false)
                         .padding(.top, 18)
                         .padding(.horizontal, 32)
                 }

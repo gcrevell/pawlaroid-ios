@@ -61,11 +61,6 @@ private struct CodeField: View {
     }
 
     private var pill: some View {
-        Label("From the QR code", systemImage: "checkmark")
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(Color.stateSuccess)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 1)
-            .background(Color.stateSuccess.opacity(0.15), in: .capsule)
+        Pill("From the QR code", systemImage: "checkmark", tone: .stateSuccess)
     }
 }
