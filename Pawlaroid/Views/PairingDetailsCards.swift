@@ -20,7 +20,7 @@ struct PairingDetailsCards: View {
         }
         StepCard(step: 2, title: "Account", status: .reached) {
             VStack(alignment: .leading, spacing: 12) {
-                SignInMethodPicker(selection: .constant(.qrCode)).disabled(true)
+                SegmentedPicker(signInMethod: .constant(.qrCode)).disabled(true)
                 VStack(alignment: .leading, spacing: 8) {
                     CodeField(code: link.code)
                     Text("The code works once, for 3 minutes.")
