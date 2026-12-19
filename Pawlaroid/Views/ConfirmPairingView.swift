@@ -81,7 +81,7 @@ struct ConfirmPairingView: View {
             SummaryRow(symbol: "person", tint: .accentColor, label: "Account", value: answer.user.username)
             SummaryRow(symbol: deviceName == "iPad" ? "ipad" : "iphone", tint: .syntaxTeal, label: "This \(deviceName)", value: answer.device.name)
         }
-        .background(Color.surfacePanel, in: .rect(cornerRadius: 26))
+        .background(Color.surfacePanel, in: .rect(cornerRadius: CornerRadius.card))
     }
 
     private var note: some View {
