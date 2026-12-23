@@ -100,7 +100,7 @@ struct PhotoSectionsTests {
         ], today: "2026-12-22 09:00:00")
     }
 
-    @Test("A day that starts at 1:00 for daylight saving time keeps the day before apart")
+    @Test("A day that starts at 1:00 for daylight saving time leaves the days before it whole")
     func daylightSaving() throws {
         try expect([
             ("2026-03-08 01:00:00", "Yesterday"),
@@ -108,6 +108,10 @@ struct PhotoSectionsTests {
             ("2026-03-03 00:00:00", "March 3"),
             ("2026-03-02 23:30:00", "Earlier this month"),
         ], today: "2026-03-09 12:00:00", in: "America/Havana")
+        try expect([
+            ("2026-03-07 00:30:00", "Yesterday"),
+            ("2026-03-02 00:30:00", "March 2"),
+        ], today: "2026-03-08 12:00:00", in: "America/Havana")
     }
 
     @Test("The same photos move to other sections when the time zone changes")
