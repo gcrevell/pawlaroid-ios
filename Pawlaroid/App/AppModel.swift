@@ -133,7 +133,16 @@ final class AppModel {
     private(set) var unreadablePhoto: Data?
     private(set) var unreadablePhotoCount = 0
     private var photoAttempt: UUID?
-    private(set) var connection: Connection?
+    private(set) var connection: Connection? {
+        didSet {
+            switch connection {
+            case .connected(let version): serverVersion = version
+            case .notReachable: break
+            case nil: serverVersion = nil
+            }
+        }
+    }
+    private(set) var serverVersion: String?
     private(set) var saveFailed = false
     var username = ""
     var password = ""
