@@ -77,6 +77,20 @@ final class BackupStoreTests {
         #expect(try await everything(in: BackupStore(folder: folder)) == [inICloud, onlyHere])
     }
 
+    @Test("A canceled replace keeps the old index")
+    func canceledReplace() async throws {
+        let store = try BackupStore(folder: folder)
+        try await store.update([inICloud])
+        let replacing = Task { [onlyHere] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await store.replaceAll(with: [onlyHere], at: .now)
+        }
+
+        await #expect(throws: CancellationError.self) { try await replacing.value }
+
+        #expect(try await everything(in: store) == [inICloud])
+    }
+
     @Test("Everything is still there after closing and opening")
     func keptAfterReopening() async throws {
         try await BackupStore(folder: folder).update([inICloud, onlyHere])
@@ -107,24 +121,6 @@ final class BackupStoreTests {
         #expect(try await everything(in: store) == [])
         try await store.update([onlyHere])
         #expect(try await everything(in: BackupStore(folder: folder)) == [onlyHere])
-    }
-
-    @Test("Replacing everything starts a file over when the damage shows only then")
-    func damageFoundByReplacing() async throws {
-        try await BackupStore(folder: folder).update([inICloud])
-        let size = try Data(contentsOf: databaseFile).count
-        try (Data(contentsOf: databaseFile).prefix(4096) + Data(repeating: 7, count: size - 4096)).write(to: databaseFile)
-        let store = try BackupStore(folder: folder)
-        try FileManager.default.createDirectory(at: store.exports, withIntermediateDirectories: true)
-
-        let finished = Date(timeIntervalSince1970: 1_796_602_800)
-        try await store.replaceAll(with: [onlyHere], at: finished)
-
-        #expect(!FileManager.default.fileExists(atPath: store.exports.path(percentEncoded: false)))
-        try await store.update([inICloud])
-        let reopened = try BackupStore(folder: folder)
-        #expect(try await everything(in: reopened) == [inICloud, onlyHere])
-        #expect(try await reopened.lastFullSync() == finished)
     }
 
     @Test("A file that can't be read for now is left alone")

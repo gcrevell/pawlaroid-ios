@@ -110,6 +110,7 @@ actor BackupStore {
 
     /// Starts the file over if it's damaged, because opening it doesn't read all of it.
     func replaceAll(with assets: [StoredAsset], at finished: Date) throws {
+        try Task.checkCancellation()
         do {
             try replaceIndex(with: assets, at: finished)
         } catch let error as SQLiteError where error.isDamage {
