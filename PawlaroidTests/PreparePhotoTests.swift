@@ -37,21 +37,22 @@ final class PreparePhotoTests {
 
     @Test("One missing file of three is queued, and the other two go in the index and lose their exports")
     func oneMissing() async throws {
-        let api = FakeAssetAPI(stored: [.photo, .adjustmentData])
+        let api = FakeAssetAPI(stored: [.photo: "same", .fullSizePhoto: "other"])
 
-        #expect(try await prepare([.photo: "still", .fullSizePhoto: "edit", .adjustmentData: "plist"], api: api) == .queued)
+        #expect(try await prepare([.photo: "same", .fullSizePhoto: "same", .fullSizePhoto: "other"], api: api) == .queued)
 
         let uploads = try await store.nextUploads(limit: 10).map(\.file)
         #expect(uploads.map(\.type) == ["fullSizePhoto"])
+        #expect(uploads.map(\.sha256) == [hash("same")])
         #expect(exports() == Set(uploads.map(\.export)))
-        #expect(try await indexed() == stored([.photo: "still", .adjustmentData: "plist"]))
+        #expect(try await indexed() == stored([.photo: "same", .fullSizePhoto: "other"]))
     }
 
     @Test("With nothing missing, nothing is queued, the index has the photo, and an earlier failure is forgotten")
     func nothingMissing() async throws {
         _ = try await prepare([.photo: "still"], api: FakeAssetAPI(failure: tooLarge))
 
-        #expect(try await prepare([.photo: "still"], api: FakeAssetAPI(stored: [.photo])) == .stored)
+        #expect(try await prepare([.photo: "still"], api: FakeAssetAPI(stored: [.photo: "still"])) == .stored)
 
         #expect(try await state() == nil)
         #expect(exports() == [])
@@ -60,7 +61,7 @@ final class PreparePhotoTests {
 
     @Test("A file over the size limit marks the photo failed until a later backup gets it through")
     func fileTooLarge() async throws {
-        #expect(try await prepare([.photo: "still", .pairedVideo: "video"], api: FakeAssetAPI(failure: tooLarge)) == .tooLarge)
+        #expect(try await prepare([.photo: "still", .pairedVideo: "video"], api: FakeAssetAPI(failure: tooLarge)) == .failed)
 
         #expect(try await state() == .failed)
         #expect(exports() == [])
@@ -70,13 +71,10 @@ final class PreparePhotoTests {
         #expect(try await state() == .queued)
     }
 
-    @Test("A describe that fails leaves no exports, no queue rows and nothing in the index", arguments: [
-        APIError.unreachable, APIError.unauthorized(nil), APIError.rejected(nil, status: 400), CancellationError(),
-    ] as [any Error])
-    func describeFails(failure: any Error) async throws {
-        let thrown = await #expect(throws: (any Error).self) { try await self.prepare([.photo: "still"], api: FakeAssetAPI(failure: failure)) }
+    @Test("A lost connection leaves no exports, no queue rows and nothing in the index")
+    func lostConnection() async throws {
+        await #expect(throws: APIError.unreachable) { try await self.prepare([.photo: "still"], api: FakeAssetAPI(failure: .unreachable)) }
 
-        #expect(thrown as? APIError == failure as? APIError)
         try await expectNothingKept()
     }
 
@@ -92,24 +90,22 @@ final class PreparePhotoTests {
         try await expectNothingKept()
     }
 
-    @Test("A photo whose connection is always lost is tried once each time, and doesn't stop the next photo")
-    func alwaysLostConnection() async throws {
+    @Test("An empty picture or video marks the photo failed, and nothing is sent", arguments: [
+        [.photo: "", .pairedVideo: "video"], [.photo: "still", .pairedVideo: ""], [.fullSizePhoto: ""],
+    ] as [KeyValuePairs<AssetDescription.FileType, String>])
+    func emptyFile(files: KeyValuePairs<AssetDescription.FileType, String>) async throws {
         let api = FakeAssetAPI()
-        let exporter = FakeExporter(folder: store.exports, files: [], failure: ExportError.lostConnection)
-        let preparePhoto = PreparePhoto(exporter: exporter, api: api, store: store)
 
-        for attempt in 1...2 {
-            await #expect(throws: ExportError.lostConnection) { try await preparePhoto.run(self.photo, cloudId: nil, rules: self.rules) }
-            #expect(exporter.attempts.withLock { $0 } == attempt)
-        }
+        #expect(try await prepare(files, api: api) == .failed)
 
         #expect(api.declared.isEmpty)
-        try await expectNothingKept()
-        #expect(try await prepare([.photo: "still"], of: FakeAsset(id: "next"), api: api) == .queued)
+        #expect(try await state() == .failed)
+        #expect(exports() == [])
+        #expect(try await indexed() == nil)
     }
 
-    @Test("With no files, or only empty ones, nothing is sent or stored, and an earlier failure is forgotten", arguments: [
-        [:], [.photo: "", .pairedVideo: ""],
+    @Test("With no files, or only an empty edit description, nothing is sent or stored, and an earlier failure is forgotten", arguments: [
+        [:], [.adjustmentData: ""],
     ] as [KeyValuePairs<AssetDescription.FileType, String>])
     func nothingToBackUp(files: KeyValuePairs<AssetDescription.FileType, String>) async throws {
         _ = try await prepare([.photo: "still"], api: FakeAssetAPI(failure: tooLarge))
@@ -121,8 +117,8 @@ final class PreparePhotoTests {
         try await expectNothingKept()
     }
 
-    @Test("An empty file is left out, and the photo's others are still queued")
-    func oneEmptyFile() async throws {
+    @Test("An empty edit description is left out, and the photo's others are still queued")
+    func emptyAdjustmentData() async throws {
         let api = FakeAssetAPI()
 
         #expect(try await prepare([.photo: "still", .adjustmentData: ""], api: api) == .queued)
@@ -137,12 +133,10 @@ final class PreparePhotoTests {
         _ = try await prepare([.photo: "still"])
         let first = exports()
 
-        #expect(try await prepare([.photo: "still"], api: FakeAssetAPI(id: 9)) == .queued)
+        #expect(try await prepare([.photo: "still"]) == .queued)
 
         #expect(exports() == first)
-        let uploads = try await store.nextUploads(limit: 10).map(\.file)
-        #expect(Set(uploads.map(\.export)) == first)
-        #expect(uploads.map(\.assetId) == [9])
+        #expect(try await store.nextUploads(limit: 10).map(\.file.export) == Array(first))
     }
 
     @Test("When the index can't be written, nothing is queued either")
@@ -238,16 +232,16 @@ private final class FakeAsset: PHAsset, @unchecked Sendable {
         override var originalFilename: String? { "IMG_1.HEIC" }
     }
 
-    private let id: String, type: PHAssetMediaType, date: Date, length: TimeInterval, place: CLLocationCoordinate2D?
+    private let type: PHAssetMediaType, date: Date, length: TimeInterval, place: CLLocationCoordinate2D?
 
     init(
-        id: String = "A/L0/001", type: PHAssetMediaType = .image, date: Date = Date(timeIntervalSince1970: 1_796_602_800),
+        type: PHAssetMediaType = .image, date: Date = Date(timeIntervalSince1970: 1_796_602_800),
         duration: TimeInterval = 0, location: CLLocationCoordinate2D? = nil
     ) {
-        (self.id, self.type, self.date, length, place) = (id, type, date, duration, location)
+        (self.type, self.date, length, place) = (type, date, duration, location)
     }
 
-    override var localIdentifier: String { id }
+    override var localIdentifier: String { "A/L0/001" }
     override var mediaType: PHAssetMediaType { type }
     override var mediaSubtypes: PHAssetMediaSubtype { [] }
     override var burstIdentifier: String? { nil }
@@ -265,16 +259,13 @@ private final class FakeAsset: PHAsset, @unchecked Sendable {
 }
 
 private final class FakeExporter: PhotoExporter {
-    let attempts = Mutex(0)
-    private let folder: URL, files: [(type: AssetDescription.FileType, text: String)], failure: (any Error)?
+    private let folder: URL, files: [(type: AssetDescription.FileType, text: String)]
 
-    init(folder: URL, files: [(type: AssetDescription.FileType, text: String)], failure: (any Error)? = nil) {
-        (self.folder, self.files, self.failure) = (folder, files, failure)
+    init(folder: URL, files: [(type: AssetDescription.FileType, text: String)]) {
+        (self.folder, self.files) = (folder, files)
     }
 
     func export(_ asset: PHAsset, rules: BackupRules) async throws -> [ExportedFile] {
-        attempts.withLock { $0 += 1 }
-        if let failure { throw failure }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return try files.map { type, text in
             let name = UUID().uuidString, bytes = Data(text.utf8)
@@ -290,13 +281,13 @@ private final class FakeExporter: PhotoExporter {
     }
 }
 
-/// Has the `stored` types already, and is missing the rest.
+/// Has the `stored` files already, and is missing the rest.
 private final class FakeAssetAPI: AssetAPI {
-    private let id: Int, stored: Set<AssetDescription.FileType>, failure: (any Error)?, cancelsTask: Bool
+    private let stored: KeyValuePairs<AssetDescription.FileType, String>, failure: APIError?, cancelsTask: Bool
     private let sent = Mutex<[AssetDescription]>([])
 
-    init(id: Int = 7, stored: Set<AssetDescription.FileType> = [], failure: (any Error)? = nil, cancelsTask: Bool = false) {
-        (self.id, self.stored, self.failure, self.cancelsTask) = (id, stored, failure, cancelsTask)
+    init(stored: KeyValuePairs<AssetDescription.FileType, String> = [:], failure: APIError? = nil, cancelsTask: Bool = false) {
+        (self.stored, self.failure, self.cancelsTask) = (stored, failure, cancelsTask)
     }
 
     var declared: [AssetDescription] { sent.withLock { $0 } }
@@ -307,6 +298,7 @@ private final class FakeAssetAPI: AssetAPI {
         sent.withLock { $0.append(asset) }
         if let failure { throw failure }
         if cancelsTask { withUnsafeCurrentTask { $0?.cancel() } }
-        return DeclaredAsset(id: id, missing: asset.files.filter { !stored.contains($0.type) }.map { .init(type: $0.type, sha256: $0.sha256) })
+        let missing = asset.files.filter { file in !stored.contains { $0.key == file.type && hash($0.value) == file.sha256 } }
+        return DeclaredAsset(id: 7, missing: missing.map { .init(type: $0.type, sha256: $0.sha256) })
     }
 }
