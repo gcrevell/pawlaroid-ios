@@ -186,6 +186,21 @@ struct SettingsModelTests {
         #expect(model.saveProblems == [.videos: .unreachable, .fullSyncDays: .unreachable])
     }
 
+    @Test("Leaving the page forgets the failures so far, but not one from a save that's still waiting")
+    func forgetsSaveProblems() async {
+        await model.load()
+        let failed = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: refusal)
+        await failed.value
+        let waiting = model.change(.screenshots, to: .bool(false))
+        model.forgetSaveProblems()
+        #expect(model.saveProblems.isEmpty)
+        #expect(model.settings?.screenshots == false)
+        await api.answerSave(failing: refusal)
+        await waiting.value
+        #expect(model.saveProblems == [.screenshots: refusal])
+    }
+
     @Test("A load that a save overtook doesn't bring back the older values or a problem", arguments: [nil, APIError.unreachable])
     func overtakenLoad(failure: APIError?) async {
         await model.load()

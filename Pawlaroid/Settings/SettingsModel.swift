@@ -63,6 +63,10 @@ final class SettingsModel {
         return save
     }
 
+    func forgetSaveProblems() {
+        saveProblems = [:]
+    }
+
     private func send(_ change: Change, for key: SettingKey) async {
         var isLatest: Bool { unsaved[key]?.attempt == change.attempt }
         guard isLatest else { return }
