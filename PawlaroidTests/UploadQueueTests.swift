@@ -80,6 +80,17 @@ final class UploadQueueTests {
         #expect(try await store.nextUploads(limit: 10, at: now).map(\.file.export) == ["first"])
     }
 
+    @Test("A file that's waiting follows its photo to a new asset on the server, but not to none")
+    func newAssetId() async throws {
+        let store = try BackupStore(folder: folder)
+        _ = try await store.add([file(assetId: 7, export: "first")], for: "a")
+
+        #expect(try await store.add([file(assetId: 9, export: "second")], for: "a") == ["second"])
+        #expect(try await store.add([file(assetId: nil, export: "third")], for: "a", as: .failed) == ["third"])
+
+        #expect(try await store.nextUploads(limit: 10, at: now).map(\.file) == [file(assetId: 9, export: "first")])
+    }
+
     @Test("Adding a photo again replaces its failed and uploaded files, and a late answer about one changes nothing")
     func addedAfterFinishing() async throws {
         let store = try BackupStore(folder: folder)
