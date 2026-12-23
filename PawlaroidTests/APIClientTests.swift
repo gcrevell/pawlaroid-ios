@@ -105,19 +105,21 @@ struct APIClientTests {
         #expect((stub.bodies.first ?? nil) == nil)
     }
 
-    @Test("A 4xx or 5xx becomes its error, with the server's error text as the message", arguments: [
-        (400, #"{"error":"The body should be a JSON object."}"#, APIError.rejected("The body should be a JSON object.")),
+    @Test("A 4xx or 5xx becomes its error, with the server's error text as the message and its code", arguments: [
+        (400, #"{"error":"The body should be a JSON object."}"#, APIError.rejected("The body should be a JSON object.", status: 400)),
         (401, #"{"error":"That username or password is wrong."}"#, .unauthorized("That username or password is wrong.")),
         (429, #"{"error":"Too many failed sign-ins. Try again in 15 minutes."}"#, .rateLimited("Too many failed sign-ins. Try again in 15 minutes.")),
-        (500, #"{"error":"Something broke."}"#, .server("Something broke.")),
-        (403, #"{"error":"Pawlaroid only accepts this from its own pages."}"#, .rejected("Pawlaroid only accepts this from its own pages.")),
-        (409, #"{"error":"Pawlaroid already has an account. Sign in instead."}"#, .rejected("Pawlaroid already has an account. Sign in instead.")),
-        (400, #"{"error":"  Check the name.\n"}"#, .rejected("Check the name.")),
-        (400, #"{"error":"  "}"#, .rejected(nil)),
-        (404, "not found", .rejected(nil)),
-        (500, #"{"error":""}"#, .server(nil)),
-        (503, "", .server(nil)),
-        (304, "", .server(nil)),
+        (500, #"{"error":"Something broke."}"#, .server("Something broke.", status: 500)),
+        (403, #"{"error":"Pawlaroid only accepts this from its own pages."}"#, .rejected("Pawlaroid only accepts this from its own pages.", status: 403)),
+        (409, #"{"error":"Pawlaroid already has an account. Sign in instead."}"#, .rejected("Pawlaroid already has an account. Sign in instead.", status: 409)),
+        (400, #"{"error":"  Check the name.\n"}"#, .rejected("Check the name.", status: 400)),
+        (400, #"{"error":"  "}"#, .rejected(nil, status: 400)),
+        (404, #"{"error":"There's no such photo.","code":"asset_not_found"}"#, .rejected("There's no such photo.", status: 404, code: "asset_not_found")),
+        (507, #"{"error":"The server is out of space.","code":"not_enough_space"}"#, .server("The server is out of space.", status: 507, code: "not_enough_space")),
+        (404, "not found", .rejected(nil, status: 404)),
+        (500, #"{"error":""}"#, .server(nil, status: 500)),
+        (503, "", .server(nil, status: 503)),
+        (304, "", .server(nil, status: 304)),
     ])
     func statusBecomesAnError(status: Int, body: String, expected: APIError) async {
         let stub = StubServer(status: status, body: body)
@@ -127,7 +129,7 @@ struct APIClientTests {
     @Test("The server's text is the message as it is, and a missing one gets a default")
     func messages() {
         #expect(APIError.rateLimited("Try again in 15 minutes.").message == "Try again in 15 minutes.")
-        #expect(APIError.server(nil).message == "The server ran into a problem. Try again in a moment.")
+        #expect(APIError.server(nil, status: 500).message == "The server ran into a problem. Try again in a moment.")
     }
 
     @Test("A 200 that isn't JSON is notPawlaroid")
