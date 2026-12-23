@@ -51,10 +51,10 @@ private final class FakeSettingsAPI: SettingsAPI {
     }
 }
 
-private func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue) -> Setting {
+private func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue, options: [Setting.Option]? = nil) -> Setting {
     Setting(
         key: key, type: type, name: key.rawValue, description: nil, info: nil, disabledWhen: nil,
-        min: nil, max: nil, step: nil, unit: nil, options: nil, value: value)
+        min: nil, max: nil, step: nil, unit: nil, options: options, value: value)
 }
 
 private let example = BackupSettings(sections: [
@@ -63,6 +63,10 @@ private let example = BackupSettings(sections: [
     ]),
     .init(id: "uploads", name: "Uploads", icon: "upload", description: "", adminOnly: false, settings: [
         setting(.videos, .boolean, .bool(true)), setting(.screenshots, .boolean, .bool(true)),
+        setting(.edits, .dropdown, .text("both"), options: [
+            .init(value: "both", name: "Original and edit", description: "", warning: nil),
+            .init(value: "edit", name: "Just the edit", description: "", warning: "The original is deleted."),
+        ]),
     ]),
     .init(id: "sync", name: "Sync", icon: "refresh", description: "", adminOnly: false, settings: [
         setting(.fullSyncDays, .number, .number(7)),
@@ -112,6 +116,19 @@ struct SettingsModelTests {
         await retry.value
         #expect(model.settings?.videos == false)
         #expect(model.isReachable)
+    }
+
+    @Test("Picking a choice shows the server's warning for it, and a failed save goes back to the old choice", arguments: [nil, refusal])
+    func pickedChoice(failure: APIError?) async {
+        var picked: Setting.Option? { model.sections.flatMap(\.settings).first { $0.key == .edits }?.pickedOption }
+        await model.load()
+        #expect(picked?.value == "both")
+        #expect(picked?.warning == nil)
+        let save = model.change(.edits, to: .text("edit"))
+        #expect(picked?.warning == "The original is deleted.")
+        await api.answerSave(failing: failure)
+        await save.value
+        #expect(picked?.value == (failure == nil ? "edit" : "both"))
     }
 
     @Test("Quick changes to one setting wait for the first answer, then send only the last", arguments: [nil, refusal])
