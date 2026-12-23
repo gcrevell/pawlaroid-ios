@@ -17,7 +17,7 @@ struct PhotoPath: Equatable, Sendable {
         Variable(value: "{MM}", name: "Month taken", example: "12"),
         Variable(value: "{DD}", name: "Day taken", example: "06"),
         Variable(value: "{FILENAME}", name: "Original filename", example: "IMG_1234"),
-        Variable(value: "{ASSET_ID}", name: "Photo’s ID on the server", example: "5821"),
+        Variable(value: "{ASSET_ID}", name: "Photo's ID on the server", example: "5821"),
     ]
     private static let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._/-".unicodeScalars)
 
@@ -46,29 +46,34 @@ struct PhotoPath: Equatable, Sendable {
 
     var problem: String? {
         // The server counts UTF-16 units.
-        if text.utf16.count > 200 { return "The path can’t be longer than 200 characters." }
+        if text.utf16.count > 200 { return "The path can't be longer than 200 characters." }
         let usesOnlyAllowed = parts.allSatisfy { $0.variable != nil || $0.text.unicodeScalars.allSatisfy(Self.allowed.contains) }
         if text.isEmpty || text.hasPrefix("/") || text.contains("..") || !usesOnlyAllowed {
-            return "Use only the variables below, letters, numbers, spaces and . _ - /. It can’t start with / or contain two dots in a row."
+            return "Use only the variables below, letters, numbers, spaces and . _ - /. It can't start with / or contain two dots in a row."
         }
         let names = text.split(separator: "/", omittingEmptySubsequences: false)
-        if names.contains(where: { $0.allSatisfy { $0 == " " || $0 == "." } }) {
-            return "Each folder and file name needs more than dots and spaces, so the path can’t have // or end with /."
+        if names.contains(where: { Self.trimmed($0).isEmpty }) {
+            return "Each folder and file name needs more than dots and spaces, so the path can't have // or end with /."
         }
         // The server keeps unfinished uploads there, and some disks drop trailing dots and spaces or ignore case.
-        let folder = String(names[0].reversed().drop { $0 == " " || $0 == "." }.reversed())
-        if names.count > 1, folder.lowercased() == ".incoming" {
-            return "The path can’t start with the folder .incoming, which Pawlaroid uses itself."
+        if names.count > 1, Self.trimmed(names[0]).lowercased() == ".incoming" {
+            return "The path can't start with the folder .incoming, which Pawlaroid uses itself."
         }
         return nil
     }
 
     var warning: String? {
         if parts.contains(where: { ["{USER_ID}", "{USER_NAME}"].contains($0.variable?.value) }) { return nil }
-        return "Everyone’s photos will share the same folders. Add {USER_ID} or {USER_NAME} to keep each account’s apart."
+        return "Everyone's photos will share the same folders. Add {USER_ID} or {USER_NAME} to keep each account's apart."
     }
 
     var example: String {
-        "/photos/" + parts.map { $0.variable?.example ?? $0.text }.joined() + ".HEIC"
+        let filled = parts.map { $0.variable?.example ?? $0.text }.joined()
+        let names = filled.split(separator: "/", omittingEmptySubsequences: false).map(Self.trimmed)
+        return "/photos/" + names.joined(separator: "/") + ".HEIC"
+    }
+
+    private static func trimmed(_ name: Substring) -> String {
+        String(name.reversed().drop { $0 == " " || $0 == "." }.reversed())
     }
 }

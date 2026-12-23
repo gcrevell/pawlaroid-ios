@@ -2,10 +2,10 @@ import Testing
 @testable import Pawlaroid
 
 struct PhotoPathTests {
-    private static let characters = "Use only the variables below, letters, numbers, spaces and . _ - /. It can’t start with / or contain two dots in a row."
-    private static let names = "Each folder and file name needs more than dots and spaces, so the path can’t have // or end with /."
-    private static let incoming = "The path can’t start with the folder .incoming, which Pawlaroid uses itself."
-    private static let length = "The path can’t be longer than 200 characters."
+    private static let characters = "Use only the variables below, letters, numbers, spaces and . _ - /. It can't start with / or contain two dots in a row."
+    private static let names = "Each folder and file name needs more than dots and spaces, so the path can't have // or end with /."
+    private static let incoming = "The path can't start with the folder .incoming, which Pawlaroid uses itself."
+    private static let length = "The path can't be longer than 200 characters."
 
     @Test("A path can use the known variables and plain text", arguments: [
         "{USER_ID}/{YYYY}/{MM}/{FILENAME}",
@@ -95,6 +95,8 @@ struct PhotoPathTests {
         let every = PhotoPath.variables.map(\.value).joined(separator: " ")
         #expect(PhotoPath(every).example == "/photos/1 alex 2026 12 06 IMG_1234 5821.HEIC")
         #expect(PhotoPath("{USER_ID}/{YYYY}/{MM}/{FILENAME}").example == "/photos/1/2026/12/IMG_1234.HEIC")
+        #expect(PhotoPath("Photos Inc./{FILENAME}").example == "/photos/Photos Inc/IMG_1234.HEIC")
+        #expect(PhotoPath("photos/{FILENAME} ").example == "/photos/photos/IMG_1234.HEIC")
     }
 
     @Test("A path splits into variables and typed text")
@@ -109,7 +111,7 @@ struct PhotoPathTests {
         "{YYYY}/{FILENAME}", "USER_ID/{FILENAME}", "{user_id}/{FILENAME}",
     ])
     func shared(path: String) {
-        #expect(PhotoPath(path).warning == "Everyone’s photos will share the same folders. Add {USER_ID} or {USER_NAME} to keep each account’s apart.")
+        #expect(PhotoPath(path).warning == "Everyone's photos will share the same folders. Add {USER_ID} or {USER_NAME} to keep each account's apart.")
     }
 
     @Test("Either of them keeps folders apart", arguments: ["{USER_ID}/{FILENAME}", "{YYYY}/{USER_NAME}"])
