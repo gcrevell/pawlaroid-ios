@@ -9,7 +9,7 @@ struct SettingView: View {
         VStack(alignment: .leading, spacing: 11) {
             control.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             if let problem = model.saveProblems[setting.key] {
-                Callout(.error, message: problem.message)
+                Callout(.error, title: "Couldn't save \(setting.name)", message: problem.message)
             }
         }
         .padding(.vertical, 11)

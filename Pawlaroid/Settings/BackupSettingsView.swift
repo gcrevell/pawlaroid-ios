@@ -25,6 +25,7 @@ struct BackupSettingsView: View {
         .background(Color.surfacePage)
         .navigationTitle("Backup settings")
         .toolbarTitleDisplayMode(.large)
+        .onDisappear { model.forgetSaveProblems() }
         .task(id: scenePhase) {
             if scenePhase == .active { await model.load() }
         }
