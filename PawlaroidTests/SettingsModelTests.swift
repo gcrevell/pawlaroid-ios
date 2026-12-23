@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 @testable import Pawlaroid
 
@@ -199,6 +200,29 @@ struct SettingsModelTests {
         await api.answerSave(failing: refusal)
         await waiting.value
         #expect(model.saveProblems == [.screenshots: refusal])
+    }
+
+    @Test("Popping the Backup settings page forgets its failures")
+    func poppingThePage() async throws {
+        func root(_ path: [Int]) -> some View {
+            NavigationStack(path: .constant(path)) {
+                Color.clear.navigationDestination(for: Int.self) { _ in BackupSettingsView() }
+            }
+            .environment(model).environment(\.scenePhase, .active)
+        }
+        let host = UIHostingController(rootView: root([1]))
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        while model.settings == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let save = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: refusal)
+        await save.value
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.saveProblems == [.videos: refusal])
+        host.rootView = root([])
+        while !model.saveProblems.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     }
 
     @Test("A load that a save overtook doesn't bring back the older values or a problem", arguments: [nil, APIError.unreachable])
