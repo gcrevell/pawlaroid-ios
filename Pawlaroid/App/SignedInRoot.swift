@@ -40,6 +40,9 @@ struct SignedInRoot: View {
         .task(id: scenePhase) {
             if scenePhase == .active { await model.checkSession() }
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await settings?.load() }
+        }
         .onChange(of: scenePhase) {
             if scenePhase != .active { finishSaving() }
         }

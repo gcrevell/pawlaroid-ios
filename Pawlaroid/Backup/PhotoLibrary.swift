@@ -3,8 +3,8 @@ import Photos
 protocol PhotoLibrary: Sendable {
     associatedtype FetchedPhotos: RandomAccessCollection<LibraryPhoto> & Sendable
 
-    /// The newest comes first, and photos with no date last.
-    func photos(for settings: BackupSettings) -> FetchedPhotos
+    /// The newest comes first, and photos with no date last. Without settings, hidden photos and extra burst frames are left out.
+    func photos(for settings: BackupSettings?) -> FetchedPhotos
 }
 
 struct LibraryPhoto: Equatable, Sendable {
@@ -26,14 +26,14 @@ struct DevicePhotoLibrary: PhotoLibrary {
         subscript(position: Int) -> LibraryPhoto { LibraryPhoto(assets[position]) }
     }
 
-    func photos(for settings: BackupSettings) -> FetchedPhotos {
+    func photos(for settings: BackupSettings?) -> FetchedPhotos {
         FetchedPhotos(assets: PHAsset.fetchAssets(with: Self.options(for: settings)))
     }
 
-    static func options(for settings: BackupSettings) -> PHFetchOptions {
+    static func options(for settings: BackupSettings?) -> PHFetchOptions {
         let options = PHFetchOptions()
-        options.includeHiddenAssets = settings.hiddenPhotos
-        options.includeAllBurstAssets = settings.allBurstFrames
+        options.includeHiddenAssets = settings?.hiddenPhotos ?? false
+        options.includeAllBurstAssets = settings?.allBurstFrames ?? false
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         return options
     }
