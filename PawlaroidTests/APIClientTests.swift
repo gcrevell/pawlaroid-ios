@@ -224,10 +224,14 @@ final class StubServer: Sendable {
         return data
     }
 
-    func client(token: String? = nil, timeZone: TimeZone = .gmt) -> APIClient {
+    var configuration: URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
         configuration.httpAdditionalHeaders = [StubProtocol.header: id]
+        return configuration
+    }
+
+    func client(token: String? = nil, timeZone: TimeZone = .gmt) -> APIClient {
         let session = URLSession(configuration: configuration)
         return APIClient(
             origin: URL(string: "http://192.168.1.20:7875")!, token: token, session: session, fullListSession: session, timeZone: timeZone)

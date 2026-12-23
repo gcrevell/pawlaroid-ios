@@ -168,13 +168,19 @@ actor BackupStore {
 
     /// The newest photo first, with its files together.
     func nextUploads(limit: Int, at now: Date = .now) throws -> [Upload] {
-        try database.query(
-            """
-            SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, tries FROM uploads
-            WHERE state = ? AND (next_try_at IS NULL OR next_try_at <= ?)
-            ORDER BY taken_at DESC, local_id, id LIMIT ?
-            """,
+        try uploads(
+            "state = ? AND (next_try_at IS NULL OR next_try_at <= ?) ORDER BY taken_at DESC, local_id, id LIMIT ?",
             [Upload.State.queued.rawValue, now.timeIntervalSinceReferenceDate, limit]
+        )
+    }
+
+    func upload(_ id: Int) throws -> Upload? {
+        try uploads("id = ?", [id]).first
+    }
+
+    private func uploads(_ condition: String, _ values: [(any SQLiteValue)?]) throws -> [Upload] {
+        try database.query(
+            "SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, tries FROM uploads WHERE \(condition)", values
         ) { row in
             Upload(
                 id: row.int(0),
