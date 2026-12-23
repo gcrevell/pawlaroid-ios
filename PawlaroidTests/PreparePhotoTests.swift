@@ -71,9 +71,11 @@ final class PreparePhotoTests {
         #expect(try await state() == .queued)
     }
 
-    @Test("A lost connection leaves no exports, no queue rows and nothing in the index")
-    func lostConnection() async throws {
-        await #expect(throws: APIError.unreachable) { try await self.prepare([.photo: "still"], api: FakeAssetAPI(failure: .unreachable)) }
+    @Test("A lost connection or a refusal leaves no exports, no queue rows and nothing in the index", arguments: [
+        APIError.unreachable, .rejected(nil, status: 400),
+    ])
+    func describeFails(failure: APIError) async throws {
+        await #expect(throws: failure) { try await self.prepare([.photo: "still"], api: FakeAssetAPI(failure: failure)) }
 
         try await expectNothingKept()
     }
