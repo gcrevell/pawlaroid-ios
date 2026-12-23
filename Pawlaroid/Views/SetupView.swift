@@ -1,3 +1,4 @@
+import SatelliteNebula
 import SwiftUI
 
 struct SetupView: View {
@@ -70,7 +71,7 @@ struct SetupView: View {
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.extraLarge)
-                    .tint(.accentDeep)
+                    .tint(.accentPrimaryDeep)
                     .disabled(!canUsePinnedButton)
                     if isLink {
                         Button(action: model.cancelPairing) {
@@ -156,12 +157,6 @@ struct PawlaroidMark: View {
             .frame(width: size, height: size)
             .background(Color.accentColor.opacity(0.18), in: .rect(cornerRadius: size * 15 / 52))
             .accessibilityHidden(true)
-    }
-}
-
-extension View {
-    func readableColumn() -> some View {
-        frame(maxWidth: 552).frame(maxWidth: .infinity)
     }
 }
 

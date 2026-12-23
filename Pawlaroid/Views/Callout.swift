@@ -1,3 +1,4 @@
+import SatelliteNebula
 import SwiftUI
 
 /// An error, a warning or a tip. An error or warning is read out by VoiceOver, which moves to it,

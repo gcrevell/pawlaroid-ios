@@ -1,3 +1,4 @@
+import SatelliteNebula
 import SwiftUI
 
 struct FormField<Control: View, Accessory: View>: View {
@@ -22,7 +23,7 @@ struct FormField<Control: View, Accessory: View>: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(label).font(.footnote.weight(.medium))
-                    .foregroundStyle(hasError ? Color.stateError : isFocused.wrappedValue ? Color.focusedLabel : Color.textSecondary)
+                    .foregroundStyle(hasError ? Color.stateError : isFocused.wrappedValue ? Self.focusedLabel : Color.textSecondary)
                     .accessibilityHidden(true)
                 control.focused(isFocused).accessibilityLabel(label)
             }
@@ -40,6 +41,8 @@ struct FormField<Control: View, Accessory: View>: View {
         .contentShape(.rect)
         .onTapGesture { isFocused.wrappedValue = true }
     }
+
+    private static var focusedLabel: Color { Color(light: 0x7209B7, dark: 0xBAB8CC) }
 }
 
 extension FormField where Accessory == EmptyView {

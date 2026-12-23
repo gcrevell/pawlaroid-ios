@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		7B3C9E000000000000000020 /* SatelliteNebula in Frameworks */ = {isa = PBXBuildFile; productRef = 7B3C9E000000000000000022 /* SatelliteNebula */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		7B3C9E000000000000000019 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -52,6 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				7B3C9E000000000000000020 /* SatelliteNebula in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -103,6 +108,7 @@
 			);
 			name = Pawlaroid;
 			packageProductDependencies = (
+				7B3C9E000000000000000022 /* SatelliteNebula */,
 			);
 			productName = Pawlaroid;
 			productReference = 7B3C9E000000000000000001 /* Pawlaroid.app */;
@@ -159,6 +165,9 @@
 			);
 			mainGroup = 7B3C9E000000000000000004;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7B3C9E000000000000000021 /* XCRemoteSwiftPackageReference "theme" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 7B3C9E000000000000000005 /* Products */;
 			projectDirPath = "";
@@ -382,6 +391,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		7B3C9E000000000000000021 /* XCRemoteSwiftPackageReference "theme" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gcrevell/theme";
+			requirement = {
+				kind = revision;
+				revision = ab92bd6dac7d84dfdfaf6ef1a25bf9fe94ada074;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7B3C9E000000000000000022 /* SatelliteNebula */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7B3C9E000000000000000021 /* XCRemoteSwiftPackageReference "theme" */;
+			productName = SatelliteNebula;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 7B3C9E00000000000000000A /* Project object */;
 }
