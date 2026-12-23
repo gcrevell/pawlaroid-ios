@@ -113,7 +113,7 @@ struct SettingsModelTests {
         #expect(model.isReachable)
     }
 
-    @Test("Quick changes to one setting wait for the first answer, then send only the last", arguments: [nil, refusal, .unreachable])
+    @Test("Quick changes to one setting wait for the first answer, then send only the last", arguments: [nil, refusal])
     func quickChanges(firstFailure: APIError?) async {
         await model.load()
         let first = model.change(.fullSyncDays, to: .number(8))
@@ -162,6 +162,28 @@ struct SettingsModelTests {
         #expect(model.saveProblems[.screenshots] == nil)
     }
 
+    @Test("A lost connection undoes every change still waiting, and a change made right after it is sent")
+    func lostConnectionUndoesWaitingChanges() async {
+        await model.load()
+        model.change(.videos, to: .bool(false))
+        while api.saves.isEmpty { await Task.yield() }
+        model.change(.videos, to: .bool(true))
+        model.change(.screenshots, to: .bool(false))
+        model.change(.fullSyncDays, to: .number(9))
+        await api.answerSave(failing: .unreachable)
+        while model.saveProblems.isEmpty { await Task.yield() }
+        #expect(model.settings == example)
+        #expect(model.saveProblems == [.videos: .unreachable, .screenshots: .unreachable, .fullSyncDays: .unreachable])
+        #expect(api.saves.count == 1)
+        let retry = model.change(.screenshots, to: .bool(false))
+        #expect(model.settings?.screenshots == false)
+        await api.answerSave()
+        await retry.value
+        #expect(api.saves == [.init(key: .videos, value: .bool(false)), .init(key: .screenshots, value: .bool(false))])
+        #expect(model.settings == api.stored)
+        #expect(model.saveProblems == [.videos: .unreachable, .fullSyncDays: .unreachable])
+    }
+
     @Test("A load that a save overtook doesn't bring back the older values or a problem", arguments: [nil, APIError.unreachable])
     func overtakenLoad(failure: APIError?) async {
         await model.load()
@@ -187,7 +209,7 @@ struct SettingsModelTests {
         #expect(model.settings == example)
     }
 
-    @Test("A failed load keeps the last values and its reason until one works")
+    @Test("A failed load keeps the last values, and its reason until the server answers")
     func failedLoad() async {
         api.loadFailure = .unreachable
         await model.load()
@@ -202,6 +224,12 @@ struct SettingsModelTests {
         api.loadFailure = .unreachable
         await model.load()
         #expect(model.settings == example)
+        #expect(model.loadProblem == .unreachable)
         #expect(!model.isReachable)
+        let save = model.change(.videos, to: .bool(false))
+        await api.answerSave()
+        await save.value
+        #expect(model.loadProblem == nil)
+        #expect(model.isReachable)
     }
 }
