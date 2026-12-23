@@ -1,0 +1,207 @@
+import Testing
+@testable import Pawlaroid
+
+@MainActor
+private final class FakeSettingsAPI: SettingsAPI {
+    struct Save: Equatable {
+        let key: SettingKey
+        let value: SettingValue
+    }
+
+    var isAdmin = true
+    var stored = example
+    var loadFailure: APIError?
+    var holdsLoads = false
+    private(set) var saves: [Save] = []
+    private var heldSaves: [CheckedContinuation<BackupSettings, any Error>] = []
+    private var heldLoads: [CheckedContinuation<Void, Never>] = []
+
+    func me() async throws -> User {
+        User(id: 1, username: "alex", isAdmin: isAdmin, createdAt: "2026-11-02T09:14:00.000Z")
+    }
+
+    func settings() async throws -> BackupSettings {
+        let answer = stored
+        if holdsLoads { await withCheckedContinuation { heldLoads.append($0) } }
+        if let loadFailure { throw loadFailure }
+        return answer
+    }
+
+    func save(_ value: SettingValue, for key: SettingKey) async throws -> BackupSettings {
+        saves.append(Save(key: key, value: value))
+        return try await withCheckedThrowingContinuation { heldSaves.append($0) }
+    }
+
+    func waitForLoad() async {
+        while heldLoads.isEmpty { await Task.yield() }
+    }
+
+    func answerLoad() {
+        heldLoads.removeFirst().resume()
+    }
+
+    func answerSave(failing failure: APIError? = nil) async {
+        while heldSaves.isEmpty { await Task.yield() }
+        let answer = heldSaves.removeFirst()
+        if let failure { return answer.resume(throwing: failure) }
+        let save = saves[saves.count - heldSaves.count - 1]
+        stored.set(save.key, to: save.value)
+        answer.resume(returning: stored)
+    }
+}
+
+private func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue) -> Setting {
+    Setting(
+        key: key, type: type, name: key.rawValue, description: nil, info: nil, disabledWhen: nil,
+        min: nil, max: nil, step: nil, unit: nil, options: nil, value: value)
+}
+
+private let example = BackupSettings(sections: [
+    .init(id: "files", name: "Files", icon: "folder", description: "", adminOnly: true, settings: [
+        setting(.photoPath, .photoPath, .text("{FILENAME}")),
+    ]),
+    .init(id: "uploads", name: "Uploads", icon: "upload", description: "", adminOnly: false, settings: [
+        setting(.videos, .boolean, .bool(true)), setting(.screenshots, .boolean, .bool(true)),
+    ]),
+    .init(id: "sync", name: "Sync", icon: "refresh", description: "", adminOnly: false, settings: [
+        setting(.fullSyncDays, .number, .number(7)),
+    ]),
+])
+
+private let refusal = APIError.rejected("Nothing was saved. Check Videos.", status: 400, code: "invalid_setting")
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct SettingsModelTests {
+    private let api = FakeSettingsAPI()
+    private let model: SettingsModel
+
+    init() {
+        model = SettingsModel(api: api)
+    }
+
+    @Test("A change shows before the answer, sends one setting, and takes every value from the answer")
+    func changeShowsAtOnce() async {
+        await model.load()
+        let save = model.change(.videos, to: .bool(false))
+        #expect(model.settings?.videos == false)
+        api.stored.set(.fullSyncDays, to: .number(30))
+        await api.answerSave()
+        await save.value
+        #expect(api.saves == [.init(key: .videos, value: .bool(false))])
+        #expect(model.settings == api.stored)
+        #expect(model.settings?.fullSyncDays == 30)
+        #expect(model.saveProblems.isEmpty)
+    }
+
+    @Test("A refusal and a lost connection each put the old value back and keep the reason until the next change", arguments: [
+        (refusal, true), (.server(nil, status: 500), true), (.unreachable, false), (.notPawlaroid, false),
+    ])
+    func failedSave(failure: APIError, isReachable: Bool) async {
+        await model.load()
+        let save = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: failure)
+        await save.value
+        #expect(model.settings == example)
+        #expect(model.saveProblems == [.videos: failure])
+        #expect(model.isReachable == isReachable)
+        let retry = model.change(.videos, to: .bool(false))
+        #expect(model.saveProblems.isEmpty)
+        await api.answerSave()
+        await retry.value
+        #expect(model.settings?.videos == false)
+        #expect(model.isReachable)
+    }
+
+    @Test("Quick changes to one setting wait for the first answer, then send only the last", arguments: [nil, refusal, .unreachable])
+    func quickChanges(firstFailure: APIError?) async {
+        await model.load()
+        let first = model.change(.fullSyncDays, to: .number(8))
+        while api.saves.isEmpty { await Task.yield() }
+        model.change(.fullSyncDays, to: .number(9))
+        let last = model.change(.fullSyncDays, to: .number(10))
+        await api.answerSave(failing: firstFailure)
+        await first.value
+        #expect(model.settings?.fullSyncDays == 10)
+        await api.answerSave()
+        await last.value
+        #expect(api.saves.map(\.value) == [.number(8), .number(10)])
+        #expect(model.settings?.fullSyncDays == 10)
+        #expect(model.saveProblems.isEmpty)
+    }
+
+    @Test("When the last of two quick changes fails, the value the first one saved comes back")
+    func lastOfTwoFails() async {
+        await model.load()
+        model.change(.fullSyncDays, to: .number(8))
+        while api.saves.isEmpty { await Task.yield() }
+        let last = model.change(.fullSyncDays, to: .number(9))
+        await api.answerSave()
+        await api.answerSave(failing: refusal)
+        await last.value
+        #expect(model.settings?.fullSyncDays == 8)
+        #expect(model.saveProblems == [.fullSyncDays: refusal])
+    }
+
+    @Test("Changes to two settings go one at a time, and each keeps its own value and result", arguments: [nil, refusal])
+    func twoSettings(firstFailure: APIError?) async {
+        await model.load()
+        let first = model.change(.videos, to: .bool(false))
+        let second = model.change(.screenshots, to: .bool(false))
+        for _ in 0..<100 { await Task.yield() }
+        #expect(api.saves.map(\.key) == [.videos])
+        await api.answerSave(failing: firstFailure)
+        await first.value
+        #expect(model.settings?.videos == (firstFailure != nil))
+        #expect(model.settings?.screenshots == false)
+        await api.answerSave()
+        await second.value
+        #expect(api.saves.map(\.key) == [.videos, .screenshots])
+        #expect(model.settings == api.stored)
+        #expect(model.saveProblems[.videos] == firstFailure)
+        #expect(model.saveProblems[.screenshots] == nil)
+    }
+
+    @Test("A load that a save overtook doesn't bring back the older values or a problem", arguments: [nil, APIError.unreachable])
+    func overtakenLoad(failure: APIError?) async {
+        await model.load()
+        api.holdsLoads = true
+        let load = Task { await model.load() }
+        await api.waitForLoad()
+        let save = model.change(.videos, to: .bool(false))
+        await api.answerSave()
+        await save.value
+        api.loadFailure = failure
+        api.answerLoad()
+        await load.value
+        #expect(model.settings?.videos == false)
+        #expect(model.loadProblem == nil)
+        #expect(model.isReachable)
+    }
+
+    @Test("An admin sees Files, and someone else doesn't but still has its values", arguments: [true, false])
+    func filesIsForAdmins(isAdmin: Bool) async {
+        api.isAdmin = isAdmin
+        await model.load()
+        #expect(model.sections.map(\.id) == (isAdmin ? ["files", "uploads", "sync"] : ["uploads", "sync"]))
+        #expect(model.settings == example)
+    }
+
+    @Test("A failed load keeps the last values and its reason until one works")
+    func failedLoad() async {
+        api.loadFailure = .unreachable
+        await model.load()
+        #expect(model.settings == nil)
+        #expect(model.loadProblem == .unreachable)
+        #expect(!model.isReachable)
+        api.loadFailure = nil
+        await model.load()
+        #expect(model.settings == example)
+        #expect(model.loadProblem == nil)
+        #expect(model.isReachable)
+        api.loadFailure = .unreachable
+        await model.load()
+        #expect(model.settings == example)
+        #expect(!model.isReachable)
+    }
+}

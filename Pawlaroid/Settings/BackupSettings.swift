@@ -20,6 +20,14 @@ struct BackupSettings: Equatable, Sendable {
         sections.lazy.flatMap(\.settings).first { $0.key == key }?.value
     }
 
+    mutating func set(_ key: SettingKey, to value: SettingValue) {
+        for section in sections.indices {
+            for index in sections[section].settings.indices where sections[section].settings[index].key == key {
+                sections[section].settings[index].value = value
+            }
+        }
+    }
+
     var maxFileSizeBytes: Int { self[.maxFileSizeBytes]?.number ?? 50 * 1024 * 1024 * 1024 }
     var livePhotoVideos: Bool { self[.livePhotoVideos]?.bool ?? true }
     var rawWithJpeg: Bool { self[.rawWithJpeg]?.bool ?? true }
