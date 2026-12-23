@@ -9,7 +9,7 @@ struct PhotoGrid<Top: View>: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> PhotoGridController { PhotoGridController() }
 
     func updateUIViewController(_ controller: PhotoGridController, context: Context) {
-        controller.show(photos, top: UIHostingConfiguration { top }.margins(.all, 0).minSize(width: 0, height: 0))
+        controller.show(photos, top: UIHostingConfiguration { top.fixedSize(horizontal: false, vertical: true) }.margins(.all, 0).minSize(width: 0, height: 0))
     }
 }
 
@@ -18,6 +18,8 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     private var top: (any UIContentConfiguration)?
     private let images = PHCachingImageManager()
     private var thumbnailSize = CGSize.zero
+    /// PhotoKit gives even a cached thumbnail a frame late, so without these a reload would flash.
+    private var thumbnailsBeforeReload: [PHAsset: UIImage] = [:]
 
     init() { super.init(collectionViewLayout: PhotoGridLayout.make()) }
 
@@ -38,12 +40,26 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     func show(_ photos: GridPhotos, top: some UIContentConfiguration) {
         self.top = top
         if photos.id != self.photos?.id {
-            self.photos = photos
+            let shown = self.photos
+            for case let cell as PhotoCell in collectionView.visibleCells {
+                guard let asset = collectionView.indexPath(for: cell).flatMap({ shown?.asset(at: $0) }) else { continue }
+                thumbnailsBeforeReload[asset] = cell.thumbnail.image
+            }
             images.stopCachingImagesForAllAssets()
-            collectionView.reloadData()
-        } else if let view = collectionView.supplementaryView(forElementKind: PhotoGridLayout.statusCardKind, at: IndexPath(index: 0)) as? UICollectionViewCell {
-            view.contentConfiguration = top
-            collectionView.collectionViewLayout.invalidateLayout()
+            collectionView.reloadData(after: { self.photos = photos }, newIndexPath: { shown?.asset(at: $0).flatMap(photos.indexPath) })
+            thumbnailsBeforeReload = [:]
+        } else {
+            if photos.assets !== self.photos?.assets {
+                self.photos = photos
+                // A thumbnail can become available without its photo changing. reconfigureItems would snap back a grid that's pulled down.
+                for case let cell as PhotoCell in collectionView.visibleCells {
+                    if let indexPath = collectionView.indexPath(for: cell) { configure(cell, at: indexPath) }
+                }
+            }
+            if let view = collectionView.supplementaryView(forElementKind: PhotoGridLayout.statusCardKind, at: IndexPath(index: 0)) as? UICollectionViewCell {
+                view.contentConfiguration = top
+                collectionView.collectionViewLayout.invalidateLayout()
+            }
         }
     }
 
@@ -73,15 +89,20 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
 
     override func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "photo", for: indexPath)
-        if let cell = cell as? PhotoCell, let asset = photos?.asset(at: indexPath) {
-            cell.show { [images] show in
-                let request = images.requestImage(for: asset, targetSize: currentThumbnailSize, contentMode: .aspectFill, options: nil) { image, _ in
-                    MainActor.assumeIsolated { show(image) }
-                }
-                return { images.cancelImageRequest(request) }
-            }
-        }
+        if let cell = cell as? PhotoCell { configure(cell, at: indexPath) }
         return cell
+    }
+
+    private func configure(_ cell: PhotoCell, at indexPath: IndexPath) {
+        guard let asset = photos?.asset(at: indexPath) else { return }
+        cell.accessibilityLabel = LibraryPhoto(asset).spokenName
+        if let thumbnail = thumbnailsBeforeReload[asset] { cell.thumbnail.image = thumbnail }
+        cell.show { [images] show in
+            let request = images.requestImage(for: asset, targetSize: currentThumbnailSize, contentMode: .aspectFill, options: nil) { image, _ in
+                MainActor.assumeIsolated { show(image) }
+            }
+            return { images.cancelImageRequest(request) }
+        }
     }
 
     override func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
@@ -102,5 +123,27 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
 
     override func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         self.collectionView(collectionView, cancelPrefetchingForItemsAt: [indexPath])
+    }
+}
+
+extension UICollectionView {
+    /// Reloads, and keeps the first photo on screen that's still there where it was. At the top, it stays at the top.
+    func reloadData(after change: () -> Void, newIndexPath: (IndexPath) -> IndexPath?) {
+        let isAtTop = contentOffset.y <= -adjustedContentInset.top
+        let shown = isAtTop ? [] : indexPathsForVisibleItems.sorted().compactMap { layoutAttributesForItem(at: $0) }
+        let offset = contentOffset.y
+        change()
+        reloadData()
+        var kept: (indexPath: IndexPath, oldY: CGFloat)?
+        for photo in shown where kept == nil {
+            kept = newIndexPath(photo.indexPath).map { ($0, photo.frame.minY) }
+        }
+        // Showing the photo measures the headers above it, which were estimates, so it can take a second try.
+        for _ in 0..<2 {
+            layoutIfNeeded()
+            let moved = kept.flatMap { photo in layoutAttributesForItem(at: photo.indexPath).map { $0.frame.minY - photo.oldY } } ?? 0
+            let end = contentSize.height + adjustedContentInset.bottom - bounds.height
+            contentOffset.y = max(min(offset + moved, end), -adjustedContentInset.top)
+        }
     }
 }

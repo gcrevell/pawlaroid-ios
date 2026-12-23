@@ -1,3 +1,4 @@
+import Photos
 import Testing
 import UIKit
 @testable import Pawlaroid
@@ -49,6 +50,22 @@ struct PhotoCellTests {
         loads.show[0](dog)
         #expect(cell.thumbnail.image === dog)
     }
+
+    @Test("VoiceOver reads a photo's kind and date", arguments: [
+        (.image, [], "Photo"), (.image, .photoLive, "Live Photo"), (.image, .photoScreenshot, "Screenshot"),
+        (.video, [], "Video"), (.video, .videoScreenRecording, "Screen recording"),
+    ] as [(PHAssetMediaType, PHAssetMediaSubtype, String)])
+    func spokenName(type: PHAssetMediaType, subtypes: PHAssetMediaSubtype, kind: String) {
+        func name(_ date: Date?) -> String {
+            LibraryPhoto(localId: "", mediaType: type, mediaSubtypes: subtypes, takenAt: date, modifiedAt: nil).spokenName
+        }
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(name(date) == "\(kind), \(date.formatted(date: .long, time: .shortened))")
+        #expect(name(nil) == "\(kind), no date")
+    }
+
+    @Test("VoiceOver can move from header to header")
+    func headerTrait() { #expect(PhotoHeader().label.accessibilityTraits.contains(.header)) }
 
     @Test("A header stays solid while the next one pushes it")
     func solidHeader() {
