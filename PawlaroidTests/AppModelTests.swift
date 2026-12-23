@@ -332,7 +332,7 @@ struct AppModelTests {
     }
 
     @Test("Any other error is a server that isn't a Pawlaroid", arguments: [
-        APIError.notPawlaroid, APIError.server(nil), URLError(.badServerResponse),
+        APIError.notPawlaroid, APIError.server(nil, status: 500), URLError(.badServerResponse),
     ] as [any Error])
     func otherErrorsAreNotPawlaroid(error: any Error) async {
         let model = model(using: FakeServer(.failure(error)))
@@ -599,7 +599,7 @@ struct AppModelTests {
     }
 
     @Test("Any other error shows Not reachable and keeps Signed in", arguments: [
-        APIError.server(nil), APIError.rateLimited(nil), APIError.notPawlaroid, URLError(.badServerResponse),
+        APIError.server(nil, status: 500), APIError.rateLimited(nil), APIError.notPawlaroid, URLError(.badServerResponse),
     ] as [any Error])
     func otherErrorSessionCheck(error: any Error) async {
         let store = FakeSessionStore(.success(alex))
@@ -1093,10 +1093,10 @@ struct AppModelTests {
     @Test("A 400 shows the server's message and keeps the password", .timeLimit(.minutes(1)))
     func rejectedSignInShowsMessage() async {
         let server = FakeServer()
-        server.answers.signIn = .failure(APIError.rejected(badDeviceName))
+        server.answers.signIn = .failure(APIError.rejected(badDeviceName, status: 400))
         let model = await checkedModel(server)
         await model.signIn()
-        #expect(model.signInProblem == .rejected(badDeviceName))
+        #expect(model.signInProblem == .rejected(badDeviceName, status: 400))
         #expect(model.password == " correct horse battery ")
         #expect(model.phase == .setup)
         #expect(!model.isSigningIn)
@@ -1115,7 +1115,7 @@ struct AppModelTests {
     }
 
     @Test("A server that can't be reached, a 5xx or a reply that isn't Pawlaroid's shows its message and keeps the password", .timeLimit(.minutes(1)), arguments: [
-        APIError.unreachable, .server(nil), .notPawlaroid,
+        APIError.unreachable, .server(nil, status: 500), .notPawlaroid,
     ])
     func otherFailuresShowTheirMessage(error: APIError) async {
         let server = FakeServer()
