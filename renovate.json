@@ -8,5 +8,17 @@
   "schedule": [
     "* * * * 6"
   ],
-  "prConcurrentLimit": 1
+  "prConcurrentLimit": 1,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Swift packages pinned in the Xcode project, which Renovate's swift manager doesn't read",
+      "managerFilePatterns": ["/(^|/)project\\.pbxproj$/"],
+      "matchStrings": [
+        "repositoryURL = \"https://github\\.com/(?<depName>[^/\"]+/[^/\"]+)\";\\s*requirement = \\{\\s*kind = exactVersion;\\s*version = (?<currentValue>[^;\\s]+);"
+      ],
+      "datasourceTemplate": "github-tags",
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    }
+  ]
 }
