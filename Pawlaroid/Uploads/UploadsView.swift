@@ -23,7 +23,7 @@ struct UploadsView: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             NavigationLink {
-                SignedInView(session: session, connection: model.connection)
+                SettingsView(session: session, connection: model.connection, serverVersion: model.serverVersion)
             } label: {
                 Label("Settings", systemImage: "gearshape")
             }
