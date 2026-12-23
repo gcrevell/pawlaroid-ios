@@ -15,7 +15,8 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                facts
+                backupSettings
+                facts.padding(.top, 16)
                 signOut.padding(.top, 16)
                 Text("Backups from this \(deviceName) stop. Photos already on the server stay there.")
                     .font(.footnote).foregroundStyle(Color.textMuted)
@@ -29,6 +30,22 @@ struct SettingsView: View {
         .background(Color.surfacePage)
         .navigationTitle("Settings")
         .toolbarTitleDisplayMode(.large)
+    }
+
+    private var backupSettings: some View {
+        NavigationLink { BackupSettingsView() } label: {
+            HStack(spacing: 0) {
+                SettingsRow("Backup settings", systemImage: "tray.and.arrow.up", tint: .accentColor, hasSeparator: false) {}
+                Image(systemName: "chevron.right")
+                    .font(.footnote.bold()).foregroundStyle(Color.borderMuted)
+                    .padding(.trailing, 16)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 64)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .background(Color.surfacePanel, in: .rect(cornerRadius: CornerRadius.card))
     }
 
     private var facts: some View {
