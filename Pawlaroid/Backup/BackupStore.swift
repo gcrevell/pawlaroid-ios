@@ -16,8 +16,27 @@ actor BackupStore {
         CREATE UNIQUE INDEX stored_assets_by_cloud_id ON stored_assets (cloud_id) WHERE cloud_id IS NOT NULL;
         CREATE UNIQUE INDEX stored_assets_by_local_id ON stored_assets (local_id) WHERE cloud_id IS NULL
         """,
+        """
+        CREATE TABLE uploads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            local_id TEXT NOT NULL,
+            taken_at REAL,
+            asset_id INTEGER,
+            type TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            export TEXT NOT NULL,
+            state INTEGER NOT NULL,
+            tries INTEGER NOT NULL DEFAULT 0,
+            next_try_at REAL,
+            UNIQUE (local_id, type, sha256)
+        ) STRICT;
+        CREATE INDEX uploads_in_order ON uploads (state, taken_at DESC, local_id);
+        CREATE INDEX uploads_by_photo ON uploads (local_id, state)
+        """,
     ]
 
+    nonisolated let exports: URL
     private let database: SQLiteDatabase
 
     init(folder: URL = BackupStore.folder) throws {
@@ -26,14 +45,16 @@ actor BackupStore {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
-        database = try Self.open(folder.appending(path: "backup.sqlite"))
+        exports = folder.appending(path: "Exports", directoryHint: .isDirectory)
+        database = try Self.open(folder.appending(path: "backup.sqlite"), exports: exports)
     }
 
-    /// Starts over when the file is damaged, since a full sync fills the index again.
-    private static func open(_ file: URL) throws -> SQLiteDatabase {
+    /// Starts over when the file is damaged, since a full sync fills the index again and the next backup fills the queue.
+    private static func open(_ file: URL, exports: URL) throws -> SQLiteDatabase {
         do {
             return try migrated(file)
         } catch let error as SQLiteError where [SQLITE_NOTADB, SQLITE_CORRUPT].contains(error.status) {
+            try? FileManager.default.removeItem(at: exports)
             try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appending(path: "\(file.lastPathComponent)-journal"))
             try FileManager.default.removeItem(at: file)
             return try migrated(file)
@@ -77,6 +98,81 @@ actor BackupStore {
             try database.run("DELETE FROM stored_assets")
             try write(assets)
         }
+    }
+
+    /// Takes all the files a photo needs now, in place of its failed and uploaded ones. A file that's already waiting stays as it is.
+    /// Returns the names of the exports the queue doesn't need anymore.
+    func add(_ files: [Upload.File], for localId: String, as state: Upload.State = .queued) throws -> Set<String> {
+        var unneeded = Set(files.map(\.export))
+        try database.transaction {
+            unneeded.formUnion(try database.query(
+                "DELETE FROM uploads WHERE local_id = ? AND state IN (?, ?) RETURNING export",
+                [localId, Upload.State.failed.rawValue, Upload.State.uploaded.rawValue]
+            ) { $0.text(0) ?? "" })
+            for file in files {
+                try database.run(
+                    """
+                    INSERT INTO uploads (local_id, taken_at, asset_id, type, sha256, size, export, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    [
+                        localId, file.takenAt?.timeIntervalSinceReferenceDate, file.assetId,
+                        file.type, file.sha256, file.size, file.export, state.rawValue,
+                    ]
+                )
+            }
+            unneeded.subtract(try database.query("SELECT export FROM uploads WHERE local_id = ?", [localId]) { $0.text(0) ?? "" })
+        }
+        return unneeded
+    }
+
+    /// The newest photo first, with its files together.
+    func nextUploads(limit: Int, at now: Date = .now) throws -> [Upload] {
+        try database.query(
+            """
+            SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, tries FROM uploads
+            WHERE state = ? AND (next_try_at IS NULL OR next_try_at <= ?)
+            ORDER BY taken_at DESC, local_id, id LIMIT ?
+            """,
+            [Upload.State.queued.rawValue, now.timeIntervalSinceReferenceDate, limit]
+        ) { row in
+            Upload(
+                id: row.int(0),
+                localId: row.text(1) ?? "",
+                file: Upload.File(
+                    takenAt: row.double(2).map(Date.init(timeIntervalSinceReferenceDate:)),
+                    assetId: row.isNull(3) ? nil : row.int(3),
+                    type: row.text(4) ?? "",
+                    sha256: row.text(5) ?? "",
+                    size: row.int(6),
+                    export: row.text(7) ?? ""
+                ),
+                tries: row.int(8)
+            )
+        }
+    }
+
+    /// Each move to `uploading` counts as a try. An uploaded file stays uploaded.
+    func move(_ id: Int, to state: Upload.State, nextTryAt: Date? = nil) throws {
+        try database.run(
+            """
+            UPDATE uploads SET state = ?2, next_try_at = ?3, tries = tries + (?2 = ?4)
+            WHERE id = ?1 AND state <> ?5 AND (state, next_try_at) IS NOT (?2, ?3)
+            """,
+            [
+                id, state.rawValue, nextTryAt?.timeIntervalSinceReferenceDate,
+                Upload.State.uploading.rawValue, Upload.State.uploaded.rawValue,
+            ]
+        )
+    }
+
+    /// Leaves out photos that aren't in the queue.
+    func uploadStates(localIds: [String]) throws -> [String: Upload.State] {
+        let states = try database.query(
+            "SELECT local_id, MAX(state) FROM uploads WHERE local_id IN (SELECT value FROM json_each(?)) GROUP BY local_id",
+            [json(localIds)]
+        ) { ($0.text(0) ?? "", Upload.State(rawValue: $0.int(1)) ?? .failed) }
+        return Dictionary(uniqueKeysWithValues: states)
     }
 
     private func write(_ assets: [StoredAsset]) throws {
