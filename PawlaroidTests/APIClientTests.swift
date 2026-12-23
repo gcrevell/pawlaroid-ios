@@ -198,13 +198,18 @@ final class StubServer: Sendable {
     let answers: [Data]
     let failure: URLError.Code?
     let redirect: URL?
+    let hangs: Bool
     private let seen = OSAllocatedUnfairLock(initialState: [(request: URLRequest, body: Data?)]())
 
-    init(status: Int = 0, body: String = "", laterBodies: [String] = [], failing failure: URLError.Code? = nil, redirectingTo redirect: URL? = nil) {
+    init(
+        status: Int = 0, body: String = "", laterBodies: [String] = [], failing failure: URLError.Code? = nil,
+        redirectingTo redirect: URL? = nil, hanging hangs: Bool = false
+    ) {
         self.status = status
         answers = ([body] + laterBodies).map { Data($0.utf8) }
         self.failure = failure
         self.redirect = redirect
+        self.hangs = hangs
         Self.all.withLock { $0[id] = self }
     }
 
@@ -252,6 +257,7 @@ private final class StubProtocol: URLProtocol {
             return client!.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
         }
         stub.record(request)
+        if stub.hangs { return }
         if let failure = stub.failure {
             return client!.urlProtocol(self, didFailWithError: URLError(failure))
         }
