@@ -114,7 +114,7 @@ struct SettingsModelTests {
     }
 
     @Test("Quick changes to one setting wait for the first answer, then send only the last", arguments: [nil, refusal])
-    func quickChanges(firstFailure: APIError?) async {
+    func quickChanges(firstFailure: APIError?) async throws {
         await model.load()
         let first = model.change(.fullSyncDays, to: .number(8))
         while api.saves.isEmpty { await Task.yield() }
@@ -123,9 +123,10 @@ struct SettingsModelTests {
         await api.answerSave(failing: firstFailure)
         await first.value
         #expect(model.settings?.fullSyncDays == 10)
+        for _ in 0..<100 { await Task.yield() }
+        try #require(api.saves.map(\.value) == [.number(8), .number(10)])
         await api.answerSave()
         await last.value
-        #expect(api.saves.map(\.value) == [.number(8), .number(10)])
         #expect(model.settings?.fullSyncDays == 10)
         #expect(model.saveProblems.isEmpty)
     }
@@ -163,18 +164,19 @@ struct SettingsModelTests {
     }
 
     @Test("A lost connection undoes every change still waiting, and a change made right after it is sent")
-    func lostConnectionUndoesWaitingChanges() async {
+    func lostConnectionUndoesWaitingChanges() async throws {
         await model.load()
-        model.change(.videos, to: .bool(false))
+        let first = model.change(.videos, to: .bool(false))
         while api.saves.isEmpty { await Task.yield() }
         model.change(.videos, to: .bool(true))
         model.change(.screenshots, to: .bool(false))
         model.change(.fullSyncDays, to: .number(9))
         await api.answerSave(failing: .unreachable)
-        while model.saveProblems.isEmpty { await Task.yield() }
-        #expect(model.settings == example)
+        await first.value
+        try #require(model.settings == example)
         #expect(model.saveProblems == [.videos: .unreachable, .screenshots: .unreachable, .fullSyncDays: .unreachable])
-        #expect(api.saves.count == 1)
+        for _ in 0..<100 { await Task.yield() }
+        try #require(api.saves.count == 1)
         let retry = model.change(.screenshots, to: .bool(false))
         #expect(model.settings?.screenshots == false)
         await api.answerSave()
