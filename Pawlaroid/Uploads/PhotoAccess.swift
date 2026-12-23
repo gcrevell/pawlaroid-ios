@@ -16,7 +16,7 @@ final class PhotoAccess {
 
         var message: String {
             switch self {
-            case .limited: "Pawlaroid can only see the photos you chose. To back up all of them, turn on Full Access in Settings."
+            case .limited: "Pawlaroid can only see some of your photos. To back up all of them, turn on Full Access in Settings."
             case .off: "Pawlaroid can't back up anything until it can see your photos. In Settings, tap Photos, then Full Access."
             case .restricted: "Pawlaroid can't back up anything, and access can't be turned on here. Screen Time or a device management profile may be blocking it."
             }
