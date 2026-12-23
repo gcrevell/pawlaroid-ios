@@ -38,6 +38,7 @@ actor BackupStore {
 
     nonisolated let exports: URL
     private let database: SQLiteDatabase
+    private var watchers: [AsyncStream<String>.Continuation] = []
 
     init(folder: URL = BackupStore.folder) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -47,6 +48,10 @@ actor BackupStore {
         try folder.setResourceValues(values)
         exports = folder.appending(path: "Exports", directoryHint: .isDirectory)
         database = try Self.open(folder.appending(path: "backup.sqlite"), exports: exports)
+    }
+
+    deinit {
+        watchers.forEach { $0.finish() }
     }
 
     /// Starts over when the file is damaged, since a full sync fills the index again and the next backup fills the queue.
@@ -104,25 +109,28 @@ actor BackupStore {
     /// Returns the names of the exports the queue doesn't need anymore.
     func add(_ files: [Upload.File], for localId: String, as state: Upload.State = .queued) throws -> Set<String> {
         var unneeded = Set(files.map(\.export))
+        var changed: [String] = []
         try database.transaction {
-            unneeded.formUnion(try database.query(
+            changed = try database.query(
                 "DELETE FROM uploads WHERE local_id = ? AND state IN (?, ?) RETURNING export",
                 [localId, Upload.State.failed.rawValue, Upload.State.uploaded.rawValue]
-            ) { $0.text(0) ?? "" })
+            ) { $0.text(0) ?? "" }
+            unneeded.formUnion(changed)
             for file in files {
-                try database.run(
+                changed += try database.query(
                     """
                     INSERT INTO uploads (local_id, taken_at, asset_id, type, sha256, size, export, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT DO NOTHING
+                    ON CONFLICT DO NOTHING RETURNING export
                     """,
                     [
                         localId, file.takenAt?.timeIntervalSinceReferenceDate, file.assetId,
                         file.type, file.sha256, file.size, file.export, state.rawValue,
                     ]
-                )
+                ) { $0.text(0) ?? "" }
             }
             unneeded.subtract(try database.query("SELECT export FROM uploads WHERE local_id = ?", [localId]) { $0.text(0) ?? "" })
         }
+        if !changed.isEmpty { tellWatchers(localId) }
         return unneeded
     }
 
@@ -154,16 +162,17 @@ actor BackupStore {
 
     /// Each move to `uploading` counts as a try. An uploaded file stays uploaded.
     func move(_ id: Int, to state: Upload.State, nextTryAt: Date? = nil) throws {
-        try database.run(
+        try database.query(
             """
             UPDATE uploads SET state = ?2, next_try_at = ?3, tries = tries + (?2 = ?4)
             WHERE id = ?1 AND state <> ?5 AND (state, next_try_at) IS NOT (?2, ?3)
+            RETURNING local_id
             """,
             [
                 id, state.rawValue, nextTryAt?.timeIntervalSinceReferenceDate,
                 Upload.State.uploading.rawValue, Upload.State.uploaded.rawValue,
             ]
-        )
+        ) { $0.text(0) ?? "" }.forEach(tellWatchers)
     }
 
     /// Leaves out photos that aren't in the queue.
@@ -173,6 +182,25 @@ actor BackupStore {
             [json(localIds)]
         ) { ($0.text(0) ?? "", Upload.State(rawValue: $0.int(1)) ?? .failed) }
         return Dictionary(uniqueKeysWithValues: states)
+    }
+
+    /// Counts photos, not files.
+    func uploadTotals() throws -> [Upload.State: Int] {
+        let totals = try database.query(
+            "SELECT state, COUNT(*) FROM (SELECT MAX(state) AS state FROM uploads GROUP BY local_id) GROUP BY state"
+        ) { (Upload.State(rawValue: $0.int(0)) ?? .failed, $0.int(1)) }
+        return Dictionary(uniqueKeysWithValues: totals)
+    }
+
+    /// The photo's local ID for each change to the queue from now on.
+    func uploadChanges() -> AsyncStream<String> {
+        let (changes, watcher) = AsyncStream.makeStream(of: String.self)
+        watchers.append(watcher)
+        return changes
+    }
+
+    private func tellWatchers(_ localId: String) {
+        watchers.removeAll { if case .terminated = $0.yield(localId) { true } else { false } }
     }
 
     private func write(_ assets: [StoredAsset]) throws {

@@ -140,6 +140,55 @@ final class UploadQueueTests {
         #expect(try await store.uploadStates(localIds: ["live"]) == ["live": .uploaded])
     }
 
+    @Test("The totals count each photo once, by its own state")
+    func totals() async throws {
+        let store = try BackupStore(folder: folder)
+        #expect(try await store.uploadTotals() == [:])
+        _ = try await store.add([file(), file("pairedVideo")], for: "live")
+        _ = try await store.add([file()], for: "still")
+        _ = try await store.add([file()], for: "large", as: .failed)
+        let live = try await store.nextUploads(limit: 10, at: now).filter { $0.localId == "live" }
+
+        try await store.move(live[0].id, to: .uploaded)
+        #expect(try await store.uploadTotals() == [.queued: 2, .failed: 1])
+
+        try await store.move(live[1].id, to: .uploaded)
+        #expect(try await store.uploadTotals() == [.uploaded: 1, .queued: 1, .failed: 1])
+    }
+
+    @Test("Everyone watching hears about a change once, and not about one that changes nothing", .timeLimit(.minutes(1)))
+    func watching() async throws {
+        let store = try BackupStore(folder: folder)
+        var first = await store.uploadChanges().makeAsyncIterator()
+        var second = await store.uploadChanges().makeAsyncIterator()
+
+        _ = try await store.add([file(), file("pairedVideo")], for: "live")
+        _ = try await store.add([file()], for: "live")
+        _ = try await store.add([file()], for: "failed", as: .failed)
+        _ = try await store.add([], for: "failed")
+        _ = try await store.add([], for: "failed")
+        let live = try #require(try await store.nextUploads(limit: 1, at: now).first)
+        try await store.move(live.id, to: .uploading)
+        try await store.move(live.id, to: .uploading)
+        try await store.move(999, to: .failed)
+        _ = try await store.add([file()], for: "last")
+
+        for expected in ["live", "failed", "failed", "live", "last"] {
+            #expect(await first.next() == expected)
+            #expect(await second.next() == expected)
+        }
+    }
+
+    @Test("Watching ends when the store goes away", .timeLimit(.minutes(1)))
+    func watchingEnds() async throws {
+        var store: BackupStore? = try BackupStore(folder: folder)
+        var changes = try #require(await store?.uploadChanges()).makeAsyncIterator()
+
+        store = nil
+
+        #expect(await changes.next() == nil)
+    }
+
     @Test("Replacing a damaged file deletes the exports its queue knew about")
     func damagedFile() async throws {
         let exports = try BackupStore(folder: folder).exports
