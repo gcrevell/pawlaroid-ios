@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 @testable import Pawlaroid
@@ -633,6 +633,26 @@ struct AppModelTests {
         server.answers.me = .success(alexAccount)
         await model.checkSession()
         #expect(model.connection == .connected(version: "2026.11.3"))
+    }
+
+    @Test("The check runs once each time the app comes to the front", .timeLimit(.minutes(1)))
+    func checkOnComingToFront() async throws {
+        let server = FakeServer()
+        let model = signedInModel(server)
+        func root(_ phase: ScenePhase) -> some View {
+            SignedInRoot(session: alex).environment(model).environment(\.scenePhase, phase)
+        }
+        let host = UIHostingController(rootView: root(.inactive))
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for (phase, checks) in [(ScenePhase.inactive, 0), (.active, 1), (.inactive, 1), (.background, 1), (.inactive, 1), (.active, 2)] {
+            host.rootView = root(phase)
+            while server.calls.me < checks { try await Task.sleep(for: .milliseconds(10)) }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(server.calls.me == checks)
+        }
     }
 
     @Test("An answer that arrives after the session ended changes nothing", arguments: [
