@@ -33,6 +33,13 @@ struct PhotoAccessTests {
         #expect(FakePhotoKit(status).access().problem == problem)
     }
 
+    @Test("Photos can be seen with full or limited access", arguments: [
+        (.notDetermined, false), (.authorized, true), (.limited, true), (.denied, false), (.restricted, false),
+    ] as [(PHAuthorizationStatus, Bool)])
+    func canSeePhotos(status: PHAuthorizationStatus, canSee: Bool) {
+        #expect(FakePhotoKit(status).access().canSeePhotos == canSee)
+    }
+
     @Test("The first update asks, and the answer shows")
     func asks() async {
         let photoKit = FakePhotoKit(.notDetermined)
