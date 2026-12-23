@@ -45,7 +45,7 @@ private struct CodeField: View {
         }
         .padding(.init(top: 6, leading: 14, bottom: 6, trailing: 14))
         .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-        .background(.primary.opacity(0.08), in: .rect(cornerRadius: 14))
+        .background(Color.controlFill, in: .rect(cornerRadius: CornerRadius.field))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Pairing code, from the QR code")
         .accessibilityValue(Text(code.display).speechSpellsOutCharacters())

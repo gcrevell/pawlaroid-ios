@@ -42,7 +42,7 @@ struct SetupView: View {
                 }
             }
             .padding(.bottom, hidesPinnedButton ? 30 : 0)
-            .stepCardAnimation(value: model.step.rawValue)
+            .animationUnlessReduceMotion(value: model.step.rawValue)
             .readableColumn()
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -155,7 +155,7 @@ struct PawlaroidMark: View {
             .font(.system(size: size * 6 / 13))
             .foregroundStyle(Color.accentColor)
             .frame(width: size, height: size)
-            .background(Color.accentColor.opacity(0.18), in: .rect(cornerRadius: size * 15 / 52))
+            .background(Color.accentColor.tileTint, in: .rect(cornerRadius: size * 15 / 52))
             .accessibilityHidden(true)
     }
 }

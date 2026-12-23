@@ -14,12 +14,7 @@ struct SummaryRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: badgeSize, height: badgeSize)
-                .background(tint.opacity(0.15), in: .circle)
-                .accessibilityHidden(true)
+            IconBadge(symbol, tint: tint, size: 30, font: .body.weight(.semibold))
             VStack(alignment: .leading, spacing: 0) {
                 Text(label).font(.footnote.weight(.semibold)).foregroundStyle(Color.textMuted)
                 Text(value).font(isMono ? .callout.monospaced().weight(.medium) : .body.weight(.semibold))

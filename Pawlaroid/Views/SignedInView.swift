@@ -16,7 +16,7 @@ struct SignedInView: View {
             VStack(spacing: 0) {
                 Hero(subtitle: "This \(deviceName) backs up its photos to your server.")
                 VStack(spacing: 12) {
-                    InfoCard(symbol: "server.rack", tint: .syntaxCyan, title: "Server", pill: pill) {
+                    Card("Server", systemImage: "server.rack", tint: .syntaxCyan, pill: pill) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.origin).font(.callout.monospaced())
                             if case .connected(let version) = connection {
@@ -24,7 +24,7 @@ struct SignedInView: View {
                             }
                         }
                     }
-                    InfoCard(symbol: "person", tint: .accentColor, title: "Account") {
+                    Card("Account", systemImage: "person", tint: .accentColor) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Signed in as \(session.username)").font(.body)
                             Button { isConfirmingSignOut = true } label: {
@@ -41,7 +41,7 @@ struct SignedInView: View {
                                 .padding(.top, 8)
                         }
                     }
-                    InfoCard(symbol: deviceName == "iPad" ? "ipad" : "iphone", tint: .syntaxTeal, title: "This \(deviceName)") {
+                    Card("This \(deviceName)", systemImage: deviceName == "iPad" ? "ipad" : "iphone", tint: .syntaxTeal) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(session.deviceName).font(.body)
                             Text("How this \(deviceName) appears on the Devices page.")
@@ -88,43 +88,6 @@ struct SignedInView: View {
         case .notReachable: Pill("Not reachable", tone: .stateWarning)
         case nil: nil
         }
-    }
-}
-
-private struct InfoCard<Content: View>: View {
-    let symbol: String
-    let tint: Color
-    let title: String
-    var pill: Pill?
-    @ViewBuilder let content: Content
-
-    @ScaledMetric private var badgeSize = 28.0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(tint)
-                    .frame(width: badgeSize, height: badgeSize)
-                    .background(tint.opacity(0.15), in: .circle)
-                    .accessibilityHidden(true)
-                ViewThatFits(in: .horizontal) {
-                    HStack { heading; Spacer(minLength: 8); if let pill { pill } }
-                    VStack(alignment: .leading) { heading; if let pill { pill } }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(minHeight: badgeSize)
-            content
-        }
-        .padding(.init(top: 12, leading: 16, bottom: 16, trailing: 16))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.surfacePanel, in: .rect(cornerRadius: 26))
-    }
-
-    private var heading: some View {
-        Text(title).font(.headline).accessibilityAddTraits(.isHeader)
     }
 }
 
