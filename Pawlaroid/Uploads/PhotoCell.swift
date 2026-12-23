@@ -8,6 +8,8 @@ final class PhotoCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        isAccessibilityElement = true
+        accessibilityTraits = .image
         contentView.backgroundColor = UIColor(.surfaceRaised)
         contentView.clipsToBounds = true
         contentView.layer.cornerCurve = .continuous
@@ -51,6 +53,7 @@ final class PhotoHeader: UICollectionReusableView {
         label.adjustsFontForContentSizeCategory = true
         label.textColor = UIColor(.textPrimary)
         label.numberOfLines = 0
+        label.accessibilityTraits = .header
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([
@@ -67,5 +70,15 @@ final class PhotoHeader: UICollectionReusableView {
         super.apply(layoutAttributes)
         // UIKit fades out a pinned header the next one pushes, which lets the photos behind it show.
         alpha = 1
+    }
+}
+
+extension LibraryPhoto {
+    var spokenName: String {
+        let kind = switch mediaType {
+        case .video: mediaSubtypes.contains(.videoScreenRecording) ? "Screen recording" : "Video"
+        default: mediaSubtypes.contains(.photoScreenshot) ? "Screenshot" : mediaSubtypes.contains(.photoLive) ? "Live Photo" : "Photo"
+        }
+        return "\(kind), \(takenAt?.formatted(date: .long, time: .shortened) ?? "no date")"
     }
 }

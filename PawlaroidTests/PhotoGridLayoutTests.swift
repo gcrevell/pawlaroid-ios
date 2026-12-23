@@ -69,21 +69,55 @@ struct PhotoGridLayoutTests {
         grid.scroll(to: next.minY - 110)
         #expect(grid.header(0)?.maxY == grid.header(1)?.minY)
     }
+
+    @Test("Photos added above and removed on screen don't move the ones that stay", arguments: [
+        UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge,
+    ])
+    func keepsPlace(textSize: UIContentSizeCategory) throws {
+        let grid = Grid(width: 402, height: 874, idiom: .phone, textSize: textSize)
+        grid.scroll(to: try #require(grid.header(2)).minY - 300)
+        let first = try #require(grid.view.indexPathsForVisibleItems.min())
+        let kept = IndexPath(item: first.item + 1, section: first.section)
+        let before = try #require(grid.place(of: kept))
+
+        grid.view.reloadData(after: { grid.counts = [100, 7, 39, 40] }) { old in
+            old == first ? nil : IndexPath(item: old.item - (old.section == first.section ? 1 : 0), section: old.section + 1)
+        }
+        grid.view.layoutIfNeeded()
+        let after = try #require(grid.place(of: IndexPath(item: kept.item - 1, section: kept.section + 1)))
+        #expect(abs(after - before) < 1)
+    }
+
+    @Test("A grid at the top stays there when photos are added")
+    func staysAtTop() {
+        let grid = Grid(width: 402, height: 874, idiom: .phone)
+        grid.view.reloadData(after: { grid.counts = [100, 40, 40, 40] }) { IndexPath(item: $0.item, section: $0.section + 1) }
+        #expect(grid.view.contentOffset.y == 0)
+    }
+
+    @Test("Removing most photos doesn't leave the grid scrolled past the end")
+    func shrinks() {
+        let grid = Grid(width: 402, height: 874, idiom: .phone)
+        grid.scroll(to: grid.view.contentSize.height - 874)
+        grid.view.reloadData(after: { grid.counts = [2] }) { _ in nil }
+        #expect(grid.view.contentOffset.y == 0)
+    }
 }
 
 @MainActor
 private final class Grid: NSObject, UICollectionViewDataSource {
     let view: UICollectionView
 
-    init(width: CGFloat, height: CGFloat, idiom: UIUserInterfaceIdiom) {
+    init(width: CGFloat, height: CGFloat, idiom: UIUserInterfaceIdiom, textSize: UIContentSizeCategory = .large) {
         view = UICollectionView(frame: CGRect(x: 0, y: 0, width: width, height: height), collectionViewLayout: PhotoGridLayout.make())
         super.init()
         view.traitOverrides.userInterfaceIdiom = idiom
+        view.traitOverrides.preferredContentSizeCategory = textSize
         view.contentInsetAdjustmentBehavior = .never
         view.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "photo")
-        for kind in [PhotoGridLayout.statusCardKind, UICollectionView.elementKindSectionHeader] {
-            view.register(UICollectionReusableView.self, forSupplementaryViewOfKind: kind, withReuseIdentifier: kind)
-        }
+        view.register(UICollectionReusableView.self, forSupplementaryViewOfKind: PhotoGridLayout.statusCardKind, withReuseIdentifier: PhotoGridLayout.statusCardKind)
+        let header = UICollectionView.elementKindSectionHeader
+        view.register(PhotoHeader.self, forSupplementaryViewOfKind: header, withReuseIdentifier: header)
         view.dataSource = self
         view.updateTraitsIfNeeded()
         view.layoutIfNeeded()
@@ -94,7 +128,7 @@ private final class Grid: NSObject, UICollectionViewDataSource {
     }
 
     var across: Int {
-        (0..<numberOfItems).count { view.collectionViewLayout.layoutAttributesForItem(at: IndexPath(item: $0, section: 0))?.frame.minY == photo.minY }
+        (0..<counts[0]).count { view.collectionViewLayout.layoutAttributesForItem(at: IndexPath(item: $0, section: 0))?.frame.minY == photo.minY }
     }
 
     func header(_ section: Int) -> CGRect? {
@@ -105,22 +139,28 @@ private final class Grid: NSObject, UICollectionViewDataSource {
         view.collectionViewLayout.layoutAttributesForSupplementaryView(ofKind: kind, at: indexPath)?.frame
     }
 
+    func place(of photo: IndexPath) -> CGFloat? {
+        view.layoutAttributesForItem(at: photo).map { $0.frame.minY - view.contentOffset.y }
+    }
+
     func scroll(to y: CGFloat) {
         view.contentOffset.y = y
         view.layoutIfNeeded()
     }
 
-    private let numberOfItems = 40
+    var counts = [40, 40, 40]
 
-    func numberOfSections(in collectionView: UICollectionView) -> Int { 3 }
+    func numberOfSections(in collectionView: UICollectionView) -> Int { counts.count }
 
-    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { numberOfItems }
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { counts[section] }
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         collectionView.dequeueReusableCell(withReuseIdentifier: "photo", for: indexPath)
     }
 
     func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath) -> UICollectionReusableView {
-        collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: kind, for: indexPath)
+        let view = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: kind, for: indexPath)
+        (view as? PhotoHeader)?.label.text = "December 22"
+        return view
     }
 }
