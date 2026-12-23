@@ -56,7 +56,7 @@ final class BackupStoreTests {
         let store = try BackupStore(folder: folder)
         try await store.update([inICloud])
 
-        try await store.replaceAll(with: [onlyHere])
+        try await store.replaceAll(with: [onlyHere], at: .now)
 
         #expect(try await everything(in: store) == [onlyHere])
     }
@@ -70,11 +70,25 @@ final class BackupStoreTests {
         )
         let refused = StoredAsset(id: 3, cloudId: "cloud:3", localId: "C/L0/001", modifiedAt: nil, files: [])
 
-        await #expect(throws: SQLiteError.self) { try await store.replaceAll(with: [self.onlyHere, refused]) }
+        await #expect(throws: SQLiteError.self) { try await store.replaceAll(with: [self.onlyHere, refused], at: .now) }
 
         #expect(try await everything(in: store) == [inICloud])
         try await store.update([onlyHere])
         #expect(try await everything(in: BackupStore(folder: folder)) == [inICloud, onlyHere])
+    }
+
+    @Test("A canceled replace keeps the old index")
+    func canceledReplace() async throws {
+        let store = try BackupStore(folder: folder)
+        try await store.update([inICloud])
+        let replacing = Task { [onlyHere] in
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await store.replaceAll(with: [onlyHere], at: .now)
+        }
+
+        await #expect(throws: CancellationError.self) { try await replacing.value }
+
+        #expect(try await everything(in: store) == [inICloud])
     }
 
     @Test("Everything is still there after closing and opening")
@@ -128,7 +142,7 @@ final class BackupStoreTests {
             StoredAsset(id: id, cloudId: id.isMultiple(of: 2) ? "cloud:\(id)" : nil, localId: "\(id)/L0/001", modifiedAt: nil, files: inICloud.files)
         }
 
-        try await store.replaceAll(with: library)
+        try await store.replaceAll(with: library, at: .now)
 
         #expect(try await store.assets(cloudIds: library.compactMap(\.cloudId), localIds: library.map(\.localId)) == library)
     }

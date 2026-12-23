@@ -62,6 +62,33 @@ struct AssetAPITests {
         #expect(stub.requests.isEmpty)
     }
 
+    @Test("allAssets reads the whole list over its own session, which allows more than 30 seconds")
+    func allAssetsReadsTheList() async throws {
+        let usual = StubServer(failing: .timedOut)
+        let long = StubServer(status: 200, body: """
+        {"assets":[
+            {"cloudId":"cloud:1","localId":"A/L0/001","id":3,"modifiedAt":"2026-12-07T00:20:00.250Z","files":[{"type":"photo","sha256":"\(hex)"}]},
+            {"cloudId":null,"localId":"B/L0/001","id":4,"modifiedAt":null,"files":[]}
+        ]}
+
+        """)
+        let origin = try #require(URL(string: "http://192.168.1.20:7875"))
+        let client = APIClient(origin: origin, token: "abc123", session: usual.client().session, fullListSession: long.client().session)
+        #expect(try await client.allAssets() == [
+            StoredAsset(id: 3, cloudId: "cloud:1", localId: "A/L0/001", modifiedAt: Date(timeIntervalSince1970: 1_796_602_800.25), files: [.init(type: "photo", sha256: hex)]),
+            StoredAsset(id: 4, cloudId: nil, localId: "B/L0/001", modifiedAt: nil, files: []),
+        ])
+        #expect(long.requests.map(\.httpMethod) == ["GET"])
+        #expect(long.requests.first?.url?.path() == "/api/v1/assets")
+        #expect(APIClient(origin: origin).fullListSession.configuration.timeoutIntervalForResource == 600)
+    }
+
+    @Test("A list that's cut off is an error")
+    func allAssetsCutOff() async {
+        let cutOff = StubServer(status: 200, body: #"{"assets":[{"cloudId":null,"localId":"L","id":1,"modifiedAt":null,"files":[]}"#)
+        await #expect(throws: APIError.notPawlaroid) { try await cutOff.client().allAssets() }
+    }
+
     @Test("declare posts every field, and reads the asset's id and missing files")
     func declareSendsEveryField() async throws {
         let stub = StubServer(status: 201, body: #"{"asset":{"id":7},"missing":[{"type":"pairedVideo","sha256":"\#(hex)"}]}"#)
