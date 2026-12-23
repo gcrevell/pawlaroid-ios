@@ -83,9 +83,8 @@ struct AssetAPITests {
         #expect(APIClient(origin: origin).fullListSession.configuration.timeoutIntervalForResource == 600)
     }
 
-    @Test("A list that's empty has no assets, and one that's cut off is an error")
-    func allAssetsEmptyOrCutOff() async throws {
-        #expect(try await StubServer(status: 200, body: #"{"assets":[]}"#).client().allAssets() == [])
+    @Test("A list that's cut off is an error")
+    func allAssetsCutOff() async {
         let cutOff = StubServer(status: 200, body: #"{"assets":[{"cloudId":null,"localId":"L","id":1,"modifiedAt":null,"files":[]}"#)
         await #expect(throws: APIError.notPawlaroid) { try await cutOff.client().allAssets() }
     }

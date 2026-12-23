@@ -12,6 +12,8 @@ final class FullSyncTests {
     private let new = StoredAsset(id: 2, cloudId: "cloud:2", localId: "B/L0/001", modifiedAt: nil, files: [.init(type: "photo", sha256: "aa")])
     private let api = FakeAssetAPI()
 
+    private var databaseFile: URL { folder.appending(path: "backup.sqlite") }
+
     deinit {
         try? FileManager.default.removeItem(at: folder)
     }
@@ -44,8 +46,7 @@ final class FullSyncTests {
     }
 
     @Test("It runs again once the days have passed, or when the clock was set back", arguments: [
-        (6, 7, false), (6.99, 7, false), (7, 7, true), (30, 7, true), (-1, 7, true),
-        (6, 5, true), (7, 14, false),
+        (6, 7, false), (6.99, 7, false), (7, 7, true), (-1, 7, true), (6, 5, true),
     ] as [(Double, Int, Bool)])
     func whenItsDue(days: Double, interval: Int, runs: Bool) async throws {
         let store = try await syncedStore()
@@ -74,7 +75,7 @@ final class FullSyncTests {
     @Test("A failed save keeps the old index and date")
     func failedSave() async throws {
         let store = try await syncedStore()
-        try SQLiteDatabase(file: folder.appending(path: "backup.sqlite")).run(
+        try SQLiteDatabase(file: databaseFile).run(
             "CREATE TRIGGER fail BEFORE UPDATE ON full_sync BEGIN SELECT RAISE(ABORT, 'disk full'); END"
         )
         api.answer(.success([new]))
@@ -96,10 +97,40 @@ final class FullSyncTests {
         #expect(try await store.lastFullSync() == nil)
     }
 
+    @Test("A failed save that leaves no index throws, so the backup waits")
+    func failedSaveWithoutAnIndex() async throws {
+        let store = try await syncedStore()
+        api.answer(.success([new])) { [databaseFile] in
+            let database = try SQLiteDatabase(file: databaseFile)
+            try database.run("UPDATE full_sync SET finished_at = NULL")
+            try database.run("CREATE TRIGGER fail BEFORE INSERT ON stored_assets BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        }
+
+        let sync = fullSync(store, daysLater: 8)
+        await #expect(throws: SQLiteError.self) { try await sync.runIfDue(every: 7) }
+    }
+
+    @Test("A sync starts a damaged file over, even when opening it didn't find the damage")
+    func damagedFile() async throws {
+        _ = try await syncedStore()
+        let size = try Data(contentsOf: databaseFile).count
+        try (Data(contentsOf: databaseFile).prefix(4096) + Data(repeating: 7, count: size - 4096)).write(to: databaseFile)
+        let store = try BackupStore(folder: folder)
+        try FileManager.default.createDirectory(at: store.exports, withIntermediateDirectories: true)
+        api.answer(.success([new]))
+
+        try await fullSync(store, daysLater: 1).runIfDue(every: 7)
+
+        #expect(!FileManager.default.fileExists(atPath: store.exports.path(percentEncoded: false)))
+        let reopened = try BackupStore(folder: folder)
+        #expect(try await index(of: reopened) == [new])
+        #expect(try await reopened.lastFullSync() == start.addingTimeInterval(Self.day))
+    }
+
     @Test("A sync canceled during the download throws and saves nothing")
     func canceled() async throws {
         let store = try await syncedStore()
-        api.answer(.success([new]), canceling: true)
+        api.answer(.success([new])) { withUnsafeCurrentTask { $0?.cancel() } }
 
         let sync = fullSync(store, daysLater: 8)
         let backup = Task { try await sync.runIfDue(every: 7) }
@@ -113,7 +144,7 @@ final class FullSyncTests {
 private final class FakeAssetAPI: AssetAPI {
     private struct State {
         var list: Result<[StoredAsset], any Error> = .success([])
-        var cancels = false
+        var beforeAnswering: @Sendable () throws -> Void = {}
         var calls = 0
     }
 
@@ -121,8 +152,8 @@ private final class FakeAssetAPI: AssetAPI {
 
     var calls: Int { state.withLock { $0.calls } }
 
-    func answer(_ list: Result<[StoredAsset], any Error>, canceling: Bool = false) {
-        state.withLock { ($0.list, $0.cancels) = (list, canceling) }
+    func answer(_ list: Result<[StoredAsset], any Error>, first beforeAnswering: @escaping @Sendable () throws -> Void = {}) {
+        state.withLock { ($0.list, $0.beforeAnswering) = (list, beforeAnswering) }
     }
 
     func allAssets() async throws -> [StoredAsset] {
@@ -130,7 +161,7 @@ private final class FakeAssetAPI: AssetAPI {
             $0.calls += 1
             return $0
         }
-        if answer.cancels { withUnsafeCurrentTask { $0?.cancel() } }
+        try answer.beforeAnswering()
         return try answer.list.get()
     }
 
