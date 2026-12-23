@@ -13,7 +13,7 @@ struct PawlaroidApp: App {
                     ConfirmPairingView(
                         server: server, answer: answer, saveFailed: model.saveFailed,
                         backUp: model.confirm, decline: { Task { await model.decline() } })
-                case .signedIn(let session): SignedInView(session: session, connection: model.connection)
+                case .signedIn(let session): SignedInRoot(session: session)
                 }
             }
             .environment(model)
