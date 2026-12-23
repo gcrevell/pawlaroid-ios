@@ -104,6 +104,22 @@ struct APIClientTests {
         #expect(stub.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer abc123")
     }
 
+    @Test("save sends PUT /api/v1/settings with only that setting, and reads the settings from the answer", arguments: [
+        (SettingKey.videos, SettingValue.bool(false)),
+        (.fullSyncDays, .number(1)),
+        (.edits, .text("edit")),
+    ])
+    func saveSendsOneSetting(key: SettingKey, value: SettingValue) async throws {
+        let stub = StubServer(status: 200, body: #"{"settings":[]}"#)
+        #expect(try await stub.client(token: "abc123").save(value, for: key) == BackupSettings(sections: []))
+        #expect(stub.requests.first?.httpMethod == "PUT")
+        #expect(stub.requests.first?.url?.path() == "/api/v1/settings")
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer abc123")
+        let sent = try #require(stub.bodies.first ?? nil)
+        let body = try JSONDecoder().decode([String: [[String: SettingValue]]].self, from: sent)
+        #expect(body == ["settings": [["key": .text(key.rawValue), "value": value]]])
+    }
+
     @Test("signOut sends DELETE /api/v1/sessions/current with the token and accepts the 204")
     func signOutDeletesTheSession() async throws {
         let stub = StubServer(status: 204, body: "")
