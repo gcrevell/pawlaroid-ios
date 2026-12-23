@@ -190,23 +190,24 @@ struct APIClientTests {
     }
 }
 
-private final class StubServer: Sendable {
+final class StubServer: Sendable {
     static let all = OSAllocatedUnfairLock(initialState: [String: StubServer]())
 
     let id = UUID().uuidString
     let status: Int
-    let body: Data
+    let answers: [Data]
     let failure: URLError.Code?
     private let seen = OSAllocatedUnfairLock(initialState: [(request: URLRequest, body: Data?)]())
 
-    init(status: Int = 0, body: String = "", failing failure: URLError.Code? = nil) {
+    init(status: Int = 0, body: String = "", laterBodies: [String] = [], failing failure: URLError.Code? = nil) {
         self.status = status
-        self.body = Data(body.utf8)
+        answers = ([body] + laterBodies).map { Data($0.utf8) }
         self.failure = failure
         Self.all.withLock { $0[id] = self }
     }
 
     var requests: [URLRequest] { seen.withLock { $0.map(\.request) } }
+    var answer: Data { answers[min(requests.count, answers.count) - 1] }
     var bodies: [Data?] { seen.withLock { $0.map(\.body) } }
 
     func record(_ request: URLRequest) {
@@ -223,11 +224,11 @@ private final class StubServer: Sendable {
         return data
     }
 
-    func client(token: String? = nil) -> APIClient {
+    func client(token: String? = nil, timeZone: TimeZone = .gmt) -> APIClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
         configuration.httpAdditionalHeaders = [StubProtocol.header: id]
-        return APIClient(origin: URL(string: "http://192.168.1.20:7875")!, token: token, session: URLSession(configuration: configuration))
+        return APIClient(origin: URL(string: "http://192.168.1.20:7875")!, token: token, session: URLSession(configuration: configuration), timeZone: timeZone)
     }
 }
 
@@ -248,7 +249,7 @@ private final class StubProtocol: URLProtocol {
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: [:])!
         client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client!.urlProtocol(self, didLoad: stub.body)
+        client!.urlProtocol(self, didLoad: stub.answer)
         client!.urlProtocolDidFinishLoading(self)
     }
 }
