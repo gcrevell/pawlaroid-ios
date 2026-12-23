@@ -50,21 +50,24 @@ struct Timeline: Sendable {
     }
 
     func place(of photo: Int) -> Double {
-        photo < dates.count ? Self.place(of: dates[photo], in: dates) : dates.isEmpty ? 0 : 1
+        guard hasSpan else { return photoCount > 1 ? Double(photo) / Double(photoCount - 1) : 0 }
+        return photo < dates.count ? Self.place(of: dates[photo], in: dates) : 1
     }
 
     func photo(at place: Double) -> Int? {
-        guard let newest = dates.first, let oldest = dates.last else { return photoCount > 0 ? 0 : nil }
-        let date = newest - min(max(place, 0), 1) * newest.timeIntervalSince(oldest)
+        guard photoCount > 0 else { return nil }
+        let place = min(max(place, 0), 1)
+        guard hasSpan, place < 1 else { return Int((place * Double(photoCount - 1)).rounded()) }
+        let date = dates[0] - place * dates[0].timeIntervalSince(dates.last!)
         let older = min(firstPhoto(from: date), dates.count - 1), newer = max(older - 1, 0)
         let isNewerCloser = dates[newer].timeIntervalSince(date) < date.timeIntervalSince(dates[older])
-        return firstPhoto(from: dates[isNewerCloser ? newer : older])
+        return isNewerCloser ? newer : older
     }
 
     // The spacing is the least distance between two labels, as a share of the track.
     func years(spacing: Double) -> [Year] {
         guard let newest = dates.first, let oldest = dates.last else { return [] }
-        let shortestYear = 365.0 * 24 * 60 * 60
+        let shortestYear = 353.0 * 24 * 60 * 60
         let step = max(1, Int((min(spacing, 1) * newest.timeIntervalSince(oldest) / shortestYear).rounded(.up)))
         let style = Date.FormatStyle(locale: calendar.locale ?? .current, calendar: calendar, timeZone: calendar.timeZone)
         var years: [Year] = []
@@ -77,6 +80,8 @@ struct Timeline: Sendable {
         }
         return years
     }
+
+    private var hasSpan: Bool { dates.first != dates.last }
 
     private func firstPhoto(from date: Date) -> Int {
         var low = 0, high = dates.count
