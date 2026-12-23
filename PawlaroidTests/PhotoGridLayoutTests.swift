@@ -23,6 +23,26 @@ struct PhotoGridLayoutTests {
         #expect(grid.photo.width >= 150)
     }
 
+    @Test("Side safe areas leave less width for photos")
+    func sideSafeAreas() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+        let controller = UIViewController()
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 62, bottom: 0, right: 62)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+
+        let grid = Grid(width: 874, height: 402, idiom: .phone)
+        controller.view.addSubview(grid.view)
+        window.layoutIfNeeded()
+        #expect(grid.view.safeAreaInsets.left == 62)
+        #expect(grid.view.safeAreaInsets.right == 62)
+        #expect(grid.across == 7)
+    }
+
     @Test("Changing the width works out the number across again")
     func resize() {
         let grid = Grid(width: 744, height: 1133, idiom: .pad)
