@@ -1,6 +1,8 @@
 import SatelliteNebula
 import SwiftUI
 
+private let unhyphenated = Locale.Language(identifier: "zxx")  // no linguistic content, so a value never wraps with a hyphen it doesn't have
+
 struct SettingsRow<Trailing: View>: View {
     let name: String
     let systemImage: String
@@ -47,7 +49,7 @@ struct SettingsRow<Trailing: View>: View {
     private var text: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(name)
-            detail.font(.subheadline).foregroundStyle(Color.textSecondary)
+            detail?.typesettingLanguage(unhyphenated).font(.subheadline).foregroundStyle(Color.textSecondary)
         }
     }
 }
@@ -55,7 +57,7 @@ struct SettingsRow<Trailing: View>: View {
 extension SettingsRow where Trailing == Text {
     init(_ name: String, systemImage: String, tint: Color, value: String) {
         self.init(name, systemImage: systemImage, tint: tint) {
-            Text(value).foregroundStyle(Color.textSecondary).monospacedDigit()
+            Text(value).typesettingLanguage(unhyphenated).foregroundStyle(Color.textSecondary).monospacedDigit()
         }
     }
 }
