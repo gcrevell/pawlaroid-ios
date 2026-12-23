@@ -63,6 +63,19 @@ final class UploadSessionTests {
         #expect(await next(1).map(\.status) == [nil])
     }
 
+    @Test("An answer from where a redirect led has no status, because the server doesn't have the file")
+    func redirected() async throws {
+        let stub = StubServer(status: 200, body: "<html>Sign in</html>", redirectingTo: URL(string: "https://wifi.example.com/sign-in"))
+        let uploads = uploads(to: stub)
+        _ = try await add("a")
+
+        try await uploads.start()
+
+        #expect(await next(1).map(\.status) == [nil])
+        #expect(try await store.uploadStates(localIds: ["a"]) == ["a": .uploading])
+        #expect(stub.requests.count == 1)
+    }
+
     @Test("A file whose export is gone fails, and the others still upload")
     func missingExport() async throws {
         let uploads = uploads(to: StubServer(status: 201))
