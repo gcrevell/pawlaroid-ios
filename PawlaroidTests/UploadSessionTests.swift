@@ -89,36 +89,122 @@ final class UploadSessionTests {
         #expect(try await store.uploadStates(localIds: ["gone"]) == ["gone": .failed])
     }
 
+    @Test("After a relaunch, iOS keeps the tasks that match a row, and the other rows are uploaded again")
+    func matching() async throws {
+        let stub = StubServer(hanging: true)
+        let uploads = uploads(to: stub)
+        let kept = try await add("kept", as: .uploading), reused = try await add("reused", as: .uploading)
+        _ = try await add("lost", as: .uploading)
+        let keptTask = try await runningTask(in: uploads, stub, id: kept.id, sha256: "kept")
+        let replaced = try await runningTask(in: uploads, stub, id: reused.id, sha256: "replaced")
+        let deleted = try await runningTask(in: uploads, stub, id: 999, sha256: "deleted")
+
+        try await uploads.start()
+
+        try await wait { stub.requests.count == 5 && replaced.isCanceled && deleted.isCanceled }
+        #expect(Set(stub.requests.dropFirst(3).map { $0.url?.lastPathComponent }) == ["reused", "lost"])
+        #expect(keptTask.state == .running)
+    }
+
+    @Test("A task made for an earlier sign-in is replaced by one for this sign-in", arguments: [
+        (origin: "http://192.168.1.20:7875", token: "old"), (origin: "http://192.168.1.99:7875", token: "new"),
+    ])
+    func earlierSignIn(origin: String, token: String) async throws {
+        let stub = StubServer(hanging: true)
+        let uploads = uploads(to: stub)
+        let upload = try await add("a", as: .uploading)
+        let old = try await runningTask(in: uploads, stub, id: upload.id, sha256: "a", origin: origin, token: token)
+
+        try await uploads.start()
+
+        try await wait { stub.requests.count == 2 && old.isCanceled }
+        #expect(stub.requests[1].value(forHTTPHeaderField: "Authorization") == "Bearer new")
+        #expect(stub.requests[1].url?.host == "192.168.1.20")
+    }
+
+    @Test("A file that now belongs to a new asset is sent to it, and its old task is canceled")
+    func newAsset() async throws {
+        let stub = StubServer(hanging: true)
+        let uploads = uploads(to: stub)
+        try await uploads.start()
+        let upload = try await add("a")
+        let old = try await runningTask(in: uploads, stub, id: upload.id, assetId: 6, sha256: "a")
+
+        try await uploads.start()
+
+        try await wait { stub.requests.count == 2 && old.isCanceled }
+        #expect(stub.requests[1].url?.path() == "/api/v1/assets/7/files/a")
+    }
+
     @Test("Signed out, nothing is sent and every file waits")
     func signedOut() async throws {
-        let stub = StubServer(status: 201)
+        let stub = StubServer(hanging: true)
         let uploads = uploads(to: stub)
-        _ = try await add("a")
+        let upload = try await add("a", as: .uploading)
+        let task = try await runningTask(in: uploads, stub, id: upload.id, sha256: "a")
         sessionStore.session.withLock { $0 = nil }
 
         try await uploads.start()
 
+        try await wait { task.isCanceled }
         #expect(try await store.uploadStates(localIds: ["a"]) == ["a": .queued])
-        #expect(stub.requests.isEmpty)
+        #expect(stub.requests.count == 1)
     }
 
-    @Test("A late answer reaches only its own photo", arguments: [(assetId: 7, sha256: "replaced"), (assetId: 6, sha256: "reused")])
-    func lateAnswers(assetId: Int, sha256: String) async throws {
+    @Test("A late answer reaches only its own photo, and only for this sign-in")
+    func lateAnswers() async throws {
         let uploads = uploads(to: StubServer(status: 201))
-        let reused = try await add("reused", as: .uploading), last = try await add("last", as: .uploading)
+        let reused = try await add("reused", as: .uploading), old = try await add("old", as: .uploading)
+        let last = try await add("last", as: .uploading)
         for task in [
-            task(in: uploads, id: reused.id, assetId: assetId, sha256: sha256), task(in: uploads, id: last.id, sha256: "last"),
+            task(in: uploads, id: reused.id, sha256: "replaced"), task(in: uploads, id: old.id, sha256: "old", token: "old"),
+            task(in: uploads, id: last.id, sha256: "last"),
         ] {
             task.resume()
             try await wait { task.state == .completed }
         }
 
         #expect(await next(1).map(\.upload.id) == [last.id])
-        #expect(try await store.uploadStates(localIds: ["reused"]) == ["reused": .uploading])
+        #expect(try await store.uploadStates(localIds: ["reused", "old"]) == ["reused": .uploading, "old": .queued])
     }
 
-    private func uploads(to stub: StubServer) -> UploadSession {
+    @Test("A finished upload that's still waiting to be handled isn't sent again")
+    func finishedDuringStart() async throws {
+        let stub = StubServer(status: 201)
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let uploads = uploads(to: stub) { for await _ in gate {} }
+        for name in ["first", "second"] {
+            let upload = try await add(name, as: .uploading)
+            let task = task(in: uploads, id: upload.id, sha256: name)
+            task.resume()
+            try await wait { await !uploads.session.allTasks.contains(task) }
+        }
+
+        try await uploads.start()
+        open.finish()
+
+        #expect(await next(2).map(\.upload.localId) == ["first", "second"])
+        #expect(stub.requests.count == 2)
+    }
+
+    @Test("iOS hears it's done only after the finished uploads are handled")
+    func wake() async throws {
+        let uploads = uploads(to: StubServer(status: 201)) { try? await Task.sleep(for: .milliseconds(100)) }
+        _ = try await add("a")
+        let (done, tell) = AsyncStream.makeStream(of: Bool.self)
+        await uploads.wake { tell.yield(Thread.isMainThread) }
+
+        try await uploads.start()
+        try await wait { await uploads.session.allTasks.isEmpty }
+        (uploads.session.delegate as? any URLSessionDataDelegate)?.urlSessionDidFinishEvents?(forBackgroundURLSession: uploads.session)
+
+        #expect(await done.first { _ in true } == true)
+        #expect(try await store.uploadStates(localIds: ["a"]) == ["a": .uploaded])
+    }
+
+    private func uploads(to stub: StubServer, handling: @escaping @Sendable () async -> Void = {}) -> UploadSession {
         UploadSession(store: store, sessionStore: sessionStore, configuration: stub.configuration) { [report, store] in
+            await handling()
             if $0.status == 201 { try? await store.move($0.upload.id, to: .uploaded) }
             report.yield($0)
         }
@@ -134,6 +220,17 @@ final class UploadSessionTests {
         while await !isTrue() { try await Task.sleep(for: .milliseconds(1)) }
     }
 
+    private func runningTask(
+        in uploads: UploadSession, _ stub: StubServer, id: Int, assetId: Int = 7, sha256: String,
+        origin: String = "http://192.168.1.20:7875", token: String = "new"
+    ) async throws -> URLSessionTask {
+        let before = stub.requests.count
+        let task = task(in: uploads, id: id, assetId: assetId, sha256: sha256, origin: origin, token: token)
+        task.resume()
+        try await wait { stub.requests.count > before }
+        return task
+    }
+
     private func add(_ name: String, as state: Upload.State = .queued) async throws -> Upload {
         try Data(name.utf8).write(to: store.exports.appending(path: name))
         _ = try await store.add([Upload.File(takenAt: .now, assetId: 7, type: "photo", sha256: name, size: name.count, export: name)], for: name)
@@ -142,13 +239,20 @@ final class UploadSessionTests {
         return upload
     }
 
-    private func task(in uploads: UploadSession, id: Int, assetId: Int = 7, sha256: String) -> URLSessionTask {
-        var request = URLRequest(url: URL(string: "http://192.168.1.20:7875/api/v1/assets/\(assetId)/files/\(sha256)")!)
+    private func task(
+        in uploads: UploadSession, id: Int, assetId: Int = 7, sha256: String, origin: String = "http://192.168.1.20:7875", token: String = "new"
+    ) -> URLSessionTask {
+        var request = URLRequest(url: URL(string: "\(origin)/api/v1/assets/\(assetId)/files/\(sha256)")!)
         request.httpMethod = "PUT"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let task = uploads.session.uploadTask(with: request, from: Data())
         task.taskDescription = String(id)
         return task
     }
+}
+
+private extension URLSessionTask {
+    var isCanceled: Bool { (error as? URLError)?.code == .cancelled }
 }
 
 private final class FakeSessionStore: SessionStore {

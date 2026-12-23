@@ -174,6 +174,10 @@ actor BackupStore {
         )
     }
 
+    func uploading() throws -> [Upload] {
+        try uploads("state = ?", [Upload.State.uploading.rawValue])
+    }
+
     func upload(_ id: Int) throws -> Upload? {
         try uploads("id = ?", [id]).first
     }

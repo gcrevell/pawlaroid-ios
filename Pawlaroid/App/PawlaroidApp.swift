@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct PawlaroidApp: App {
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @State private var model = AppModel(sessionStore: KeychainSessionStore())
 
     var body: some Scene {
