@@ -1,3 +1,4 @@
+import SwiftUI
 import Testing
 @testable import Pawlaroid
 
@@ -184,6 +185,44 @@ struct SettingsModelTests {
         #expect(api.saves == [.init(key: .videos, value: .bool(false)), .init(key: .screenshots, value: .bool(false))])
         #expect(model.settings == api.stored)
         #expect(model.saveProblems == [.videos: .unreachable, .fullSyncDays: .unreachable])
+    }
+
+    @Test("Leaving the page forgets the failures so far, but not one from a save that's still waiting")
+    func forgetsSaveProblems() async {
+        await model.load()
+        let failed = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: refusal)
+        await failed.value
+        let waiting = model.change(.screenshots, to: .bool(false))
+        model.forgetSaveProblems()
+        #expect(model.saveProblems.isEmpty)
+        #expect(model.settings?.screenshots == false)
+        await api.answerSave(failing: refusal)
+        await waiting.value
+        #expect(model.saveProblems == [.screenshots: refusal])
+    }
+
+    @Test("Popping the Backup settings page forgets its failures")
+    func poppingThePage() async throws {
+        func root(_ path: [Int]) -> some View {
+            NavigationStack(path: .constant(path)) {
+                Color.clear.navigationDestination(for: Int.self) { _ in BackupSettingsView() }
+            }
+            .environment(model).environment(\.scenePhase, .active)
+        }
+        let host = UIHostingController(rootView: root([1]))
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        while model.settings == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let save = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: refusal)
+        await save.value
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.saveProblems == [.videos: refusal])
+        host.rootView = root([])
+        while !model.saveProblems.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     }
 
     @Test("A load that a save overtook doesn't bring back the older values or a problem", arguments: [nil, APIError.unreachable])
