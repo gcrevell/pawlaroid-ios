@@ -13,9 +13,9 @@ struct PreparePhoto: Sendable {
         case queued
         /// The server already has every file.
         case stored
-        /// A file is over the server's size limit, so the whole photo is marked failed.
-        case tooLarge
-        /// The settings leave out every file, or the files are empty.
+        /// A picture or video is empty or over the server's size limit, so the whole photo is marked failed.
+        case failed
+        /// The settings leave out every file the photo has.
         case nothingToBackUp
     }
 
@@ -30,20 +30,23 @@ struct PreparePhoto: Sendable {
         var unneeded = Set(exported.map(\.export))
         defer { exporter.delete(unneeded) }
 
-        let files = exported.filter { $0.description.size > 0 }
+        let files = exported.filter { $0.description.size > 0 || $0.description.type != .adjustmentData }
         if files.isEmpty {
             unneeded.formUnion(try await store.add([], for: localId))
             return .nothingToBackUp
         }
 
         let photo = AssetDescription(asset, cloudId: cloudId, files: files.map(\.description))
-        let declared: DeclaredAsset
+        let answer: DeclaredAsset?
         do {
-            declared = try await api.declare(photo)
+            answer = photo.files.contains { $0.size == 0 } ? nil : try await api.declare(photo)
         } catch APIError.rejected(_, _, code: "file_too_large") {
+            answer = nil
+        }
+        guard let declared = answer else {
             exporter.delete(unneeded)
             unneeded = try await store.add(files.map { Upload.File($0, takenAt: photo.takenAt, assetId: nil) }, for: localId, as: .failed)
-            return .tooLarge
+            return .failed
         }
         try Task.checkCancellation()
 
