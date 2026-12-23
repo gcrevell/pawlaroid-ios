@@ -16,15 +16,26 @@ struct APIClient: ServerAPI {
         return URLSession(configuration: configuration)
     }()
 
+    static let fullListSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 10 * 60
+        return URLSession(configuration: configuration)
+    }()
+
     let origin: URL
     let token: String?
     let session: URLSession
+    let fullListSession: URLSession
     let timeZone: TimeZone
 
-    init(origin: URL, token: String? = nil, session: URLSession = APIClient.session, timeZone: TimeZone = .autoupdatingCurrent) {
+    init(
+        origin: URL, token: String? = nil, session: URLSession = APIClient.session,
+        fullListSession: URLSession = APIClient.fullListSession, timeZone: TimeZone = .autoupdatingCurrent
+    ) {
         self.origin = origin
         self.token = token
         self.session = session
+        self.fullListSession = fullListSession
         self.timeZone = timeZone
     }
 
@@ -60,7 +71,9 @@ struct APIClient: ServerAPI {
         let _: EmptyResponse = try await send("api/v1/sessions/current", method: "DELETE")
     }
 
-    func send<Response: Decodable>(_ path: String, method: String = "GET", body: (any Encodable)? = nil) async throws -> Response {
+    func send<Response: Decodable>(
+        _ path: String, method: String = "GET", body: (any Encodable)? = nil, over session: URLSession? = nil
+    ) async throws -> Response {
         var request = URLRequest(url: origin.appending(path: path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -75,7 +88,7 @@ struct APIClient: ServerAPI {
             }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, status) = try await load(request)
+        let (data, status) = try await load(request, over: session ?? self.session)
         switch status {
         case 200..<300:
             if status == 204, let empty = EmptyResponse() as? Response { return empty }
@@ -111,7 +124,7 @@ struct APIClient: ServerAPI {
         .badServerResponse, .cannotParseResponse, .httpTooManyRedirects, .redirectToNonExistentLocation,
     ]
 
-    private func load(_ request: URLRequest) async throws -> (Data, Int) {
+    private func load(_ request: URLRequest, over session: URLSession) async throws -> (Data, Int) {
         do {
             let (data, response) = try await session.data(for: request)
             guard let response = response as? HTTPURLResponse else { throw APIError.notPawlaroid }

@@ -228,7 +228,9 @@ final class StubServer: Sendable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
         configuration.httpAdditionalHeaders = [StubProtocol.header: id]
-        return APIClient(origin: URL(string: "http://192.168.1.20:7875")!, token: token, session: URLSession(configuration: configuration), timeZone: timeZone)
+        let session = URLSession(configuration: configuration)
+        return APIClient(
+            origin: URL(string: "http://192.168.1.20:7875")!, token: token, session: session, fullListSession: session, timeZone: timeZone)
     }
 }
 
