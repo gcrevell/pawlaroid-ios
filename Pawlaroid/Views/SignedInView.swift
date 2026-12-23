@@ -82,10 +82,10 @@ struct SignedInView: View {
         }
     }
 
-    private var pill: StatusPill? {
+    private var pill: Pill? {
         switch connection {
-        case .connected: .init(text: "Connected", tone: .stateSuccess)
-        case .notReachable: .init(text: "Not reachable", tone: .stateWarning)
+        case .connected: Pill("Connected", tone: .stateSuccess)
+        case .notReachable: Pill("Not reachable", tone: .stateWarning)
         case nil: nil
         }
     }
@@ -95,7 +95,7 @@ private struct InfoCard<Content: View>: View {
     let symbol: String
     let tint: Color
     let title: String
-    var pill: StatusPill?
+    var pill: Pill?
     @ViewBuilder let content: Content
 
     @ScaledMetric private var badgeSize = 28.0
@@ -125,21 +125,6 @@ private struct InfoCard<Content: View>: View {
 
     private var heading: some View {
         Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-    }
-}
-
-private struct StatusPill: View {
-    let text: String
-    let tone: Color
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Circle().fill(tone).frame(width: 6, height: 6)
-            Text(text).font(.footnote.weight(.semibold)).foregroundStyle(tone)
-        }
-        .padding(.init(top: 1, leading: 9, bottom: 1, trailing: 9))
-        .background(tone.opacity(0.15), in: .capsule)
-        .fixedSize()
     }
 }
 
