@@ -296,6 +296,8 @@ private final class FakeAssetAPI: AssetAPI {
 
     func lookup(cloudIds: [String], localIds: [String]) async throws -> [StoredAsset] { [] }
 
+    func allAssets() async throws -> [StoredAsset] { [] }
+
     func declare(_ asset: AssetDescription) async throws -> DeclaredAsset {
         sent.withLock { $0.append(asset) }
         if let failure { throw failure }
