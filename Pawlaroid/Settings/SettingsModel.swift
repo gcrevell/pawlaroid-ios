@@ -71,7 +71,12 @@ final class SettingsModel {
             accept(try await api.save(change.value, for: key))
         } catch {
             let problem = problem(error)
-            if isLatest { saveProblems[key] = problem }
+            if problem == .unreachable {
+                for key in unsaved.keys { saveProblems[key] = problem }
+                unsaved = [:]
+            } else if isLatest {
+                saveProblems[key] = problem
+            }
         }
     }
 
@@ -79,6 +84,7 @@ final class SettingsModel {
         saved = settings
         answerCount += 1
         isReachable = true
+        loadProblem = nil
     }
 
     private func problem(_ error: any Error) -> APIError? {
