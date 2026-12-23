@@ -3,7 +3,7 @@ import Synchronization
 
 struct FinishedUpload: Equatable, Sendable {
     let upload: Upload
-    /// Nil when the server never answered.
+    /// Nil when the server never answered, or a redirect led to an answer from somewhere else.
     let status: Int?
     let body: Data
 }
@@ -79,7 +79,8 @@ actor UploadSession {
             if let upload = try? await upload(for: task) { await sent(upload, bytes) }
         case .finished(let task, let body):
             guard let upload = try? await upload(for: task) else { return }
-            await finished(FinishedUpload(upload: upload, status: (task.response as? HTTPURLResponse)?.statusCode, body: body))
+            let response = task.response?.url == task.originalRequest?.url ? task.response as? HTTPURLResponse : nil
+            await finished(FinishedUpload(upload: upload, status: response?.statusCode, body: body))
         }
     }
 
