@@ -397,8 +397,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/gcrevell/theme";
 			requirement = {
-				kind = revision;
-				revision = ab92bd6dac7d84dfdfaf6ef1a25bf9fe94ada074;
+				kind = exactVersion;
+				version = 2026.12.22;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
