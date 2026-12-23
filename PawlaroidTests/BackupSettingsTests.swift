@@ -65,6 +65,14 @@ struct BackupSettingsTests {
         #expect(fullSync.info?.hasPrefix("Backups normally check") == true)
     }
 
+    @Test("A value shows with its unit, a size in GiB, and a choice by its name", arguments: [
+        (SettingKey.photoPath, "{USER_ID}/{YYYY}/{MM}/{FILENAME}"), (.maxFileSizeBytes, "100 GiB"),
+        (.edits, "Just the edit"), (.fullSyncDays, "14 days"),
+    ])
+    func shownValues(key: SettingKey, shown: String) throws {
+        #expect(try setting(key, in: decode()).shownValue == shown)
+    }
+
     @Test("The typed values are the server's")
     func typedValues() throws {
         let settings = try decode()
