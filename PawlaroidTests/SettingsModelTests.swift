@@ -204,6 +204,67 @@ struct SettingsModelTests {
         #expect(model.saveProblems == [.videos: .unreachable, .fullSyncDays: .unreachable])
     }
 
+    @Test("Quick steps show at once and send only the last after the pause, without holding up another setting")
+    func pausedChanges() async throws {
+        let model = SettingsModel(api: api, pause: .milliseconds(200))
+        await model.load()
+        for days in 8...17 {
+            model.changeAfterPause(.fullSyncDays, to: .number(days))
+            #expect(model.settings?.fullSyncDays == days)
+        }
+        let other = model.change(.videos, to: .bool(false))
+        await api.answerSave()
+        await other.value
+        #expect(model.settings?.fullSyncDays == 17)
+        await api.answerSave(failing: refusal)
+        while model.saveProblems.isEmpty { await Task.yield() }
+        #expect(api.saves == [.init(key: .videos, value: .bool(false)), .init(key: .fullSyncDays, value: .number(17))])
+        #expect(model.settings?.fullSyncDays == 7)
+        #expect(model.saveProblems == [.fullSyncDays: refusal])
+    }
+
+    @Test("A number typed during the pause replaces the one waiting")
+    func typedDuringPause() async throws {
+        let model = SettingsModel(api: api, pause: .milliseconds(20))
+        await model.load()
+        model.changeAfterPause(.fullSyncDays, to: .number(8))
+        let typed = model.change(.fullSyncDays, to: .number(30))
+        await api.answerSave()
+        await typed.value
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(api.saves.map(\.value) == [.number(30)])
+        #expect(model.settings?.fullSyncDays == 30)
+    }
+
+    @Test("Going to the background saves a waiting change at once, and only once")
+    func endsPauses() async throws {
+        let model = SettingsModel(api: api, pause: .milliseconds(200))
+        await model.load()
+        #expect(model.endPauses() == nil)
+        model.changeAfterPause(.fullSyncDays, to: .number(8))
+        let save = try #require(model.endPauses())
+        try await Task.sleep(for: .milliseconds(300))
+        await api.answerSave()
+        await save.value
+        #expect(model.settings == api.stored)
+        for _ in 0..<100 { await Task.yield() }
+        #expect(api.saves.map(\.value) == [.number(8)])
+    }
+
+    @Test("A connection lost during the pause undoes the waiting change, and it isn't sent later")
+    func lostConnectionDuringPause() async throws {
+        let model = SettingsModel(api: api, pause: .milliseconds(100))
+        await model.load()
+        let save = model.change(.videos, to: .bool(false))
+        model.changeAfterPause(.fullSyncDays, to: .number(8))
+        await api.answerSave(failing: .unreachable)
+        await save.value
+        #expect(model.settings == example)
+        #expect(model.saveProblems == [.videos: .unreachable, .fullSyncDays: .unreachable])
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(api.saves.count == 1)
+    }
+
     @Test("Leaving the page forgets the failures so far, but not one from a save that's still waiting")
     func forgetsSaveProblems() async {
         await model.load()
@@ -219,7 +280,7 @@ struct SettingsModelTests {
         #expect(model.saveProblems == [.screenshots: refusal])
     }
 
-    @Test("Popping the Backup settings page forgets its failures")
+    @Test("Popping the Backup settings page forgets its failures, and still saves a waiting change")
     func poppingThePage() async throws {
         func root(_ path: [Int]) -> some View {
             NavigationStack(path: .constant(path)) {
@@ -238,8 +299,11 @@ struct SettingsModelTests {
         await save.value
         try await Task.sleep(for: .milliseconds(100))
         #expect(model.saveProblems == [.videos: refusal])
+        model.changeAfterPause(.fullSyncDays, to: .number(8))
         host.rootView = root([])
         while !model.saveProblems.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        await api.answerSave()
+        #expect(api.saves.last == .init(key: .fullSyncDays, value: .number(8)))
     }
 
     @Test("A load that a save overtook doesn't bring back the older values or a problem", arguments: [nil, APIError.unreachable])

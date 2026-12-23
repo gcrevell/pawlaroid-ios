@@ -40,5 +40,22 @@ struct SignedInRoot: View {
         .task(id: scenePhase) {
             if scenePhase == .active { await model.checkSession() }
         }
+        .onChange(of: scenePhase) {
+            if scenePhase != .active { finishSaving() }
+        }
+    }
+
+    private func finishSaving() {
+        guard let save = settings?.endPauses() else { return }
+        var background = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
+        background = UIApplication.shared.beginBackgroundTask(expirationHandler: end)
+        Task {
+            await save.value
+            end()
+        }
     }
 }

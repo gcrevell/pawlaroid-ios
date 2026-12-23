@@ -36,8 +36,7 @@ struct Setting: Decodable, Equatable, Sendable {
     var shownValue: String {
         switch value {
         case .bool(let bool): bool ? "On" : "Off"
-        case .number(let bytes) where unit == "bytes": "\((Double(bytes) / 1_073_741_824).formatted()) GiB"
-        case .number(let number): number.formatted() + (unit.map { " \($0)" } ?? "")
+        case .number(let number): quantity(number)
         case .text(let text): pickedOption?.name ?? text
         }
     }
