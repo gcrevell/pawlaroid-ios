@@ -56,7 +56,7 @@ final class BackupStoreTests {
         let store = try BackupStore(folder: folder)
         try await store.update([inICloud])
 
-        try await store.replaceAll(with: [onlyHere])
+        try await store.replaceAll(with: [onlyHere], at: .now)
 
         #expect(try await everything(in: store) == [onlyHere])
     }
@@ -70,7 +70,7 @@ final class BackupStoreTests {
         )
         let refused = StoredAsset(id: 3, cloudId: "cloud:3", localId: "C/L0/001", modifiedAt: nil, files: [])
 
-        await #expect(throws: SQLiteError.self) { try await store.replaceAll(with: [self.onlyHere, refused]) }
+        await #expect(throws: SQLiteError.self) { try await store.replaceAll(with: [self.onlyHere, refused], at: .now) }
 
         #expect(try await everything(in: store) == [inICloud])
         try await store.update([onlyHere])
@@ -109,6 +109,24 @@ final class BackupStoreTests {
         #expect(try await everything(in: BackupStore(folder: folder)) == [onlyHere])
     }
 
+    @Test("Replacing everything starts a file over when the damage shows only then")
+    func damageFoundByReplacing() async throws {
+        try await BackupStore(folder: folder).update([inICloud])
+        let size = try Data(contentsOf: databaseFile).count
+        try (Data(contentsOf: databaseFile).prefix(4096) + Data(repeating: 7, count: size - 4096)).write(to: databaseFile)
+        let store = try BackupStore(folder: folder)
+        try FileManager.default.createDirectory(at: store.exports, withIntermediateDirectories: true)
+
+        let finished = Date(timeIntervalSince1970: 1_796_602_800)
+        try await store.replaceAll(with: [onlyHere], at: finished)
+
+        #expect(!FileManager.default.fileExists(atPath: store.exports.path(percentEncoded: false)))
+        try await store.update([inICloud])
+        let reopened = try BackupStore(folder: folder)
+        #expect(try await everything(in: reopened) == [inICloud, onlyHere])
+        #expect(try await reopened.lastFullSync() == finished)
+    }
+
     @Test("A file that can't be read for now is left alone")
     func unreadableFile() async throws {
         try await BackupStore(folder: folder).update([inICloud])
@@ -128,7 +146,7 @@ final class BackupStoreTests {
             StoredAsset(id: id, cloudId: id.isMultiple(of: 2) ? "cloud:\(id)" : nil, localId: "\(id)/L0/001", modifiedAt: nil, files: inICloud.files)
         }
 
-        try await store.replaceAll(with: library)
+        try await store.replaceAll(with: library, at: .now)
 
         #expect(try await store.assets(cloudIds: library.compactMap(\.cloudId), localIds: library.map(\.localId)) == library)
     }

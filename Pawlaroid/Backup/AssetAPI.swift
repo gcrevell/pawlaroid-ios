@@ -3,6 +3,7 @@ import Foundation
 protocol AssetAPI: Sendable {
     func lookup(cloudIds: [String], localIds: [String]) async throws -> [StoredAsset]
     func declare(_ asset: AssetDescription) async throws -> DeclaredAsset
+    func allAssets() async throws -> [StoredAsset]
 }
 
 struct DeclaredAsset: Equatable, Sendable {
@@ -39,5 +40,11 @@ extension APIClient: AssetAPI {
         }
         let answer: Answer = try await send("api/v1/assets", method: "POST", body: asset)
         return DeclaredAsset(id: answer.asset.id, missing: answer.missing)
+    }
+
+    func allAssets() async throws -> [StoredAsset] {
+        struct Answer: Decodable { let assets: [StoredAsset] }
+        let answer: Answer = try await send("api/v1/assets", over: fullListSession)
+        return answer.assets
     }
 }
