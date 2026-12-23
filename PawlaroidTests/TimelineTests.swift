@@ -40,10 +40,34 @@ struct TimelineTests {
     func placeByDate() {
         let timeline = timeline([photo(2026, 1, 11)] + Array(repeating: photo(2026, 1, 6), count: 300) + [photo(2026, 1, 1)])
         #expect(timeline.place(of: 1) == 0.5)
-        #expect(timeline.photo(at: 0.5) == 1)
         #expect(timeline.photo(at: 0.2) == 0)
         #expect(timeline.photo(at: 0.3) == 1)
         #expect(timeline.photo(at: 0.8) == 301)
+    }
+
+    @Test("The bottom is the last photo, even when the oldest ones share a date or have none", arguments: [true, false])
+    func bottom(isDated: Bool) {
+        let scan = isDated ? photo(1990, 1, 1) : Timeline.Photo(date: nil, status: .waiting)
+        let timeline = timeline([photo(2026, 12, 22), photo(2015, 6, 1)] + Array(repeating: scan, count: 3000))
+        #expect(timeline.place(of: 3001) == 1)
+        #expect(timeline.photo(at: 1) == 3001)
+    }
+
+    @Test("Without two different dates, places go by index", arguments: [true, false])
+    func noSpan(isDated: Bool) {
+        let photo = isDated ? photo(2026, 7, 4) : Timeline.Photo(date: nil, status: .waiting)
+        let timeline = timeline(Array(repeating: photo, count: 3001))
+        #expect(timeline.place(of: 1500) == 0.5)
+        #expect((0...3000).allSatisfy { timeline.photo(at: timeline.place(of: $0)) == $0 })
+    }
+
+    @Test("From photos that share a date, dragging down never goes to a newer photo, nor dragging up to an older one")
+    func dragFromSharedDate() {
+        let timeline = timeline([photo(2026, 1, 1)] + Array(repeating: photo(2015, 1, 1), count: 5000) + [photo(2005, 1, 1)])
+        let place = timeline.place(of: 3000)
+        #expect((1...5000).contains(timeline.photo(at: place)!))
+        #expect(timeline.photo(at: place + 0.001) == 5000)
+        #expect(timeline.photo(at: place - 0.001) == 1)
     }
 
     @Test("A bar for each month with photos, by the count to the power of 0.7, with its uploaded part")
@@ -111,5 +135,14 @@ struct TimelineTests {
         let years = timeline([photo(2026, 12, 22), photo(2027 - count, 11, 1)]).years(spacing: spacing)
         #expect(zip(years, years.dropFirst()).allSatisfy { $1.place - $0.place >= spacing })
         #expect(years.map(\.name) == stride(from: 2026, to: 2027 - count, by: -step).map(String.init))
+    }
+
+    @Test("A calendar with shorter years keeps its labels", arguments: [Calendar.Identifier.islamicUmmAlQura, .hebrew])
+    func shorterYears(identifier: Calendar.Identifier) {
+        var shorter = Calendar(identifier: identifier)
+        shorter.timeZone = calendar.timeZone
+        let years = Timeline([photo(2026, 12, 22), photo(2002, 3, 20)], calendar: shorter).years(spacing: 0.04)
+        #expect(years.count > 10)
+        #expect(zip(years, years.dropFirst()).allSatisfy { $1.place - $0.place >= 0.04 })
     }
 }
