@@ -360,13 +360,13 @@ struct SettingsModelTests {
         await model.load()
         let window = try window(showing: UIHostingController(rootView: BackupSettingsView().environment(model).environment(\.scenePhase, .inactive)))
         defer { window.isHidden = true }
-        while buttons(in: window).count < 8 { try await Task.sleep(for: .milliseconds(10)) }
+        while buttons(in: window).count < 9 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(!buttons(in: window).contains { $0.accessibilityTraits.contains(.notEnabled) })
         api.loadFailure = .unreachable
         await model.load()
         try await Task.sleep(for: .milliseconds(500))
         let locked = buttons(in: window)
-        #expect(locked.count == 8)
+        #expect(locked.count == 9)
         #expect(locked.allSatisfy { $0.accessibilityTraits.contains(.notEnabled) && $0.accessibilityHint == "Can't reach your server" })
     }
 

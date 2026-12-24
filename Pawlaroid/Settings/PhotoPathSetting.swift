@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PhotoPathSetting: View {
     let setting: Setting
-    @State private var isEditing = false
+    @Binding var isEditing: Bool
 
     var body: some View {
         Button { isEditing = true } label: {
@@ -13,7 +13,7 @@ struct PhotoPathSetting: View {
                     Text(setting.shownValue)
                         .typesettingLanguage(unhyphenated)
                         .font(.subheadline.monospaced())
-                        .foregroundStyle(Color.textSecondary)
+                        .foregroundStyle(SettingText(color: .textSecondary))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
@@ -22,8 +22,8 @@ struct PhotoPathSetting: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .sheet(isPresented: $isEditing) { PhotoPathSheet(setting: setting) }
+        .buttonStyle(.setting)
+        .sheet(isPresented: $isEditing) { PhotoPathSheet(setting: setting).environment(\.isEnabled, true) }
     }
 }
 
@@ -50,6 +50,9 @@ private struct PhotoPathSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    if !model.isReachable {
+                        LostServerCallout(message: "You can save this once this \(DeviceModel.defaultName) connects to it again.", announces: model.saveProblems.values.contains(where: \.isLostServer))
+                    }
                     if let description = setting.description {
                         Text(description).font(.subheadline).foregroundStyle(Color.textSecondary).padding(.horizontal, 4)
                     }
@@ -139,7 +142,7 @@ private struct PhotoPathSheet: View {
                     save = model.change(setting.key, to: .text(path.text))
                 }
                 .tint(.accentPrimaryDeep)
-                .disabled(!isChanged || problem != nil)
+                .disabled(!isChanged || problem != nil || !model.isReachable)
             } else {
                 ProgressView().accessibilityLabel("Saving")
             }
@@ -157,7 +160,7 @@ private struct PhotoPathSheet: View {
         await save.value
         guard !Task.isCancelled else { return }
         self.save = nil
-        refusal = model.takeSaveProblem(for: setting.key)
-        if refusal == nil { dismiss() }
+        guard let problem = model.takeSaveProblem(for: setting.key) else { return dismiss() }
+        if !problem.isLostServer { refusal = problem }
     }
 }
