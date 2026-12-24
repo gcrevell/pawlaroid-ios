@@ -6,8 +6,10 @@ import UIKit
 struct ScrubberTests {
     private final class FakeTouch: UITouch {
         var y: CGFloat = 0
+        var time = 0.0
 
         override func location(in view: UIView?) -> CGPoint { CGPoint(x: 380, y: y) }
+        override var timestamp: TimeInterval { time }
     }
 
     private final class TrackpadScroll: UIEvent {
@@ -21,7 +23,7 @@ struct ScrubberTests {
     init() {
         let photos = GridPhotos.made(2000)
         grid = Grid(photos)
-        scrubber = Scrubber(grid: grid.view)
+        scrubber = Scrubber(grid: grid.view) {}
         scrubber.photos = photos
     }
 
@@ -32,8 +34,9 @@ struct ScrubberTests {
         _ = scrubber.beginTracking(touch, with: nil)
     }
 
-    private func drag(by distance: CGFloat) {
+    private func drag(by distance: CGFloat, seconds: Double = 1) {
         touch.y += distance
+        touch.time += seconds
         _ = scrubber.continueTracking(touch, with: nil)
     }
 
@@ -127,6 +130,26 @@ struct ScrubberTests {
         let center = scrubber.center.y
         scrubber.follow()
         #expect(scrubber.center.y > center)
+    }
+
+    @Test("A drag is fast until the finger slows down or stops")
+    func fast() async throws {
+        hold(at: 9000)
+        drag(by: 1)
+        #expect(!scrubber.isFast)
+        drag(by: 100, seconds: 0.01)
+        #expect(scrubber.isFast)
+        let start = ContinuousClock.now
+        while scrubber.isFast, start.duration(to: .now) < .seconds(10) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!scrubber.isFast)
+    }
+
+    @Test("Letting go right after a fast move ends it", arguments: [true, false])
+    func fastUntilLetGo(isCanceled: Bool) {
+        hold(at: 9000)
+        drag(by: 100, seconds: 0.01)
+        if isCanceled { scrubber.cancelTracking(with: nil) } else { scrubber.endTracking(touch, with: nil) }
+        #expect(!scrubber.isFast)
     }
 
     @Test("The handle takes touches 44 points wide, and leaves trackpad scrolls to the photos")
