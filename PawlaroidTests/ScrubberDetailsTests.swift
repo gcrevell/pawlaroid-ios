@@ -6,10 +6,15 @@ import UIKit
 
 @MainActor
 struct ScrubberDetailsTests {
+    private let screen = UIView()
     private let details = ScrubberDetails(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
     private let track: ClosedRange<CGFloat> = 200...800
 
-    private func show(_ photos: [Timeline.Photo], handle: CGFloat = 200) {
+    init() { screen.addSubview(details) }
+
+    private func show(_ photos: [Timeline.Photo], handle: CGFloat = 200, textSize: UIContentSizeCategory = .large) {
+        screen.traitOverrides.preferredContentSizeCategory = textSize
+        screen.updateTraitsIfNeeded()
         details.timeline = Timeline(photos, calendar: .current)
         details.follow(handle, on: track)
         details.layoutIfNeeded()
@@ -60,6 +65,17 @@ struct ScrubberDetailsTests {
         details.updateTraitsIfNeeded()
         show(photos(2026, 6, 1))
         #expect(details.bars.uploaded.strokeColor == UIColor(color).resolvedColor(with: details.traitCollection).cgColor)
+    }
+
+    @Test("The years are beside the bars, and leave some out before they overlap", arguments: [
+        (15, .large, 1), (60, .large, 2), (15, .accessibilityExtraExtraExtraLarge, 1), (30, .accessibilityExtraExtraExtraLarge, 2),
+    ] as [(Int, UIContentSizeCategory, Int)])
+    func years(count: Int, textSize: UIContentSizeCategory, step: Int) {
+        show((0..<count).flatMap { photos(2026 - $0, 1, 1) }, textSize: textSize)
+        let labels = details.years.subviews.compactMap { $0 as? UILabel }
+        #expect(labels.map(\.text) == stride(from: 2026, to: 2026 - count, by: -step).map(String.init))
+        #expect(labels.allSatisfy { $0.frame.maxX == 294 })
+        #expect(zip(labels, labels.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY })
     }
 
     @Test("VoiceOver doesn't see any of it")
