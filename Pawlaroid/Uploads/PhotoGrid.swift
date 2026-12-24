@@ -15,8 +15,11 @@ struct PhotoGrid<Top: View>: UIViewControllerRepresentable {
 }
 
 final class PhotoGridController: UICollectionViewController, UICollectionViewDataSourcePrefetching {
-    private var photos: GridPhotos?
+    private var photos: GridPhotos? {
+        didSet { scrubber.photos = photos }
+    }
     private let statuses: PhotoStatuses
+    private lazy var scrubber = Scrubber(grid: collectionView)
     private var top: (any UIContentConfiguration)?
     private let images = PHCachingImageManager()
     private var thumbnailSize = CGSize.zero
@@ -37,10 +40,12 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         collectionView.allowsSelection = false
         collectionView.contentInset.bottom = 26
         collectionView.topEdgeEffect.isHidden = true
+        collectionView.showsVerticalScrollIndicator = false
         collectionView.prefetchDataSource = self
         collectionView.register(PhotoCell.self, forCellWithReuseIdentifier: "photo")
         collectionView.register(PhotoHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "header")
         collectionView.register(UICollectionViewCell.self, forSupplementaryViewOfKind: PhotoGridLayout.statusCardKind, withReuseIdentifier: "top")
+        view.addSubview(scrubber)
     }
 
     func show(_ photos: GridPhotos, top: some UIContentConfiguration) {
@@ -68,7 +73,10 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
                 collectionView.collectionViewLayout.invalidateLayout()
             }
         }
+        view.setNeedsLayout()
     }
+
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) { scrubber.follow() }
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
@@ -77,6 +85,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        scrubber.follow()
         guard currentThumbnailSize != thumbnailSize else { return }
         thumbnailSize = currentThumbnailSize
         images.stopCachingImagesForAllAssets()
