@@ -1,8 +1,24 @@
+import Photos
 import SatelliteNebula
 import SwiftUI
 
 final class PhotoCell: UICollectionViewCell {
     let thumbnail = UIImageView()
+    let badge = PhotoBadge(frame: .zero)
+    let length = UILabel()
+    var hasSmallBadge = false { didSet { if hasSmallBadge != oldValue { setNeedsLayout() } } }
+    var photo: PHAsset? {
+        didSet {
+            accessibilityLabel = photo.map { LibraryPhoto($0).spokenName }
+            length.text = photo.flatMap { $0.mediaType == .video ? Self.length($0.duration) : nil }
+        }
+    }
+    var status: PhotoStatus? {
+        didSet {
+            badge.status = status
+            accessibilityValue = status?.spokenName
+        }
+    }
     private var latestLoad = 0
     private var cancelLoad: () -> Void = {}
 
@@ -17,6 +33,12 @@ final class PhotoCell: UICollectionViewCell {
         thumbnail.frame = contentView.bounds
         thumbnail.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.addSubview(thumbnail)
+        length.textColor = .white
+        length.layer.shadowOpacity = 0.75
+        length.layer.shadowRadius = 2
+        length.layer.shadowOffset = .zero
+        contentView.addSubview(length)
+        contentView.addSubview(badge)
     }
 
     required init?(coder: NSCoder) { fatalError("PhotoCell is only made in code. Register the class, not a nib.") }
@@ -24,12 +46,18 @@ final class PhotoCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         contentView.layer.cornerRadius = bounds.width < 110 ? 12 : 14
+        let side: CGFloat = hasSmallBadge ? 22 : 26, margin: CGFloat = hasSmallBadge ? 5 : 7
+        badge.frame = CGRect(x: bounds.width - margin - side, y: bounds.height - margin - side, width: side, height: side)
+        length.font = .monospacedDigitSystemFont(ofSize: hasSmallBadge ? 11 : 12, weight: .semibold)
+        length.frame = CGRect(x: margin + 2, y: badge.frame.midY - 8, width: badge.frame.minX - margin - 2, height: 16)
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         show { _ in {} }
         thumbnail.image = nil
+        photo = nil
+        status = nil
     }
 
     /// `load` starts loading a thumbnail, which can arrive more than once, and returns what cancels it.
@@ -40,6 +68,10 @@ final class PhotoCell: UICollectionViewCell {
             guard let self, let image, latestLoad == self.latestLoad else { return }
             thumbnail.image = image
         }
+    }
+
+    static func length(_ seconds: TimeInterval) -> String? {
+        Int(exactly: seconds.rounded()).map { Duration.seconds($0).formatted(.time(pattern: $0 < 3600 ? .minuteSecond : .hourMinuteSecond)) }
     }
 }
 
