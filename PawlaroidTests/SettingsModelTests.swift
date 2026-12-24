@@ -51,9 +51,9 @@ private final class FakeSettingsAPI: SettingsAPI {
     }
 }
 
-private func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue, options: [Setting.Option]? = nil) -> Setting {
+private func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue, options: [Setting.Option]? = nil, off: Setting.DisabledWhen? = nil) -> Setting {
     Setting(
-        key: key, type: type, name: key.rawValue, description: nil, info: nil, disabledWhen: nil,
+        key: key, type: type, name: key.rawValue, description: nil, info: nil, disabledWhen: off,
         min: nil, max: nil, step: nil, unit: nil, options: options, value: value)
 }
 
@@ -62,7 +62,9 @@ private let example = BackupSettings(sections: [
         setting(.photoPath, .photoPath, .text("{FILENAME}")),
     ]),
     .init(id: "uploads", name: "Uploads", icon: "upload", description: "", adminOnly: false, settings: [
-        setting(.videos, .boolean, .bool(true)), setting(.screenshots, .boolean, .bool(true)),
+        setting(.videos, .boolean, .bool(true)),
+        setting(.screenRecordings, .boolean, .bool(true), off: .init(key: "videos", is: .bool(false), message: "Skipped while Videos is off.")),
+        setting(.screenshots, .boolean, .bool(true)),
         setting(.edits, .dropdown, .text("both"), options: [
             .init(value: "both", name: "Original and edit", description: "", warning: nil),
             .init(value: "edit", name: "Just the edit", description: "", warning: "The original is deleted."),
@@ -116,6 +118,30 @@ struct SettingsModelTests {
         await retry.value
         #expect(model.settings?.videos == false)
         #expect(model.isReachable)
+    }
+
+    @Test("Turning Videos off locks Screen recordings before it's saved, and its own value comes back with Videos", arguments: [true, false])
+    func offBecauseOfAnother(value: Bool) async throws {
+        api.stored.set(.screenRecordings, to: .bool(value))
+        await model.load()
+        var recordings: Setting { get throws { try #require(model.sections.flatMap(\.settings).first { $0.key == .screenRecordings }) } }
+        #expect(try !model.isLocked(recordings))
+        let off = model.change(.videos, to: .bool(false))
+        #expect(try model.reasonOff(for: recordings) == "Skipped while Videos is off.")
+        #expect(try model.isLocked(recordings))
+        await api.answerSave()
+        await off.value
+        #expect(try model.isLocked(recordings))
+        let on = model.change(.videos, to: .bool(true))
+        #expect(try model.reasonOff(for: recordings) == nil)
+        await api.answerSave(failing: refusal)
+        await on.value
+        #expect(try model.isLocked(recordings))
+        let retry = model.change(.videos, to: .bool(true))
+        await api.answerSave()
+        await retry.value
+        #expect(try !model.isLocked(recordings))
+        #expect(try recordings.value == .bool(value))
     }
 
     @Test("Picking a choice shows the server's warning for it, and a failed save goes back to the old choice", arguments: [nil, refusal])

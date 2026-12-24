@@ -36,6 +36,15 @@ final class SettingsModel {
         settings?.sections.filter { isAdmin || !$0.adminOnly } ?? []
     }
 
+    func reasonOff(for setting: Setting) -> String? {
+        guard let off = setting.disabledWhen, let key = SettingKey(rawValue: off.key), settings?[key] == off.is else { return nil }
+        return off.message
+    }
+
+    func isLocked(_ setting: Setting) -> Bool {
+        reasonOff(for: setting) != nil
+    }
+
     func load() async {
         loadProblem = nil
         let answersBefore = answerCount

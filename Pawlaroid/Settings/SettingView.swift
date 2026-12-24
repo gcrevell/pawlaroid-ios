@@ -4,15 +4,29 @@ import SwiftUI
 struct SettingView: View {
     let setting: Setting
     @Environment(SettingsModel.self) private var model
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            control.frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            control
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .disabled(model.isLocked(setting))
+                .overlayPreferenceValue(InfoPlace.self) { place in
+                    if let place, let info = setting.info {
+                        GeometryReader { row in
+                            let x = row[place].midX
+                            InfoButton(name: setting.name, info: info)
+                                .position(x: layoutDirection == .rightToLeft ? row.size.width - x : x, y: row[place].midY)
+                                .accessibilitySortPriority(-1)
+                        }
+                    }
+                }
             if let problem = model.saveProblems[setting.key] {
                 Callout(.error, title: "Couldn't save \(setting.name)", message: problem.message)
             }
         }
         .padding(.vertical, 11)
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var control: some View {
@@ -25,14 +39,40 @@ struct SettingView: View {
     }
 }
 
+/// Unlike `.plain`, it doesn't dim a disabled button, whose text is `SettingText`.
+struct SettingButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+extension ButtonStyle where Self == SettingButtonStyle {
+    static var setting: Self { .init() }
+}
+
+/// Muted while the setting is locked. Fading the text instead would leave it hard to read.
+struct SettingText: ShapeStyle {
+    var color = Color.primary
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.isEnabled ? color : .textMuted
+    }
+}
+
 struct SettingLabel: View {
     let setting: Setting
+    @Environment(SettingsModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(setting.name)
-            if let description = setting.description, setting.type != .photoPath {
-                Text(description).font(.subheadline).foregroundStyle(Color.textSecondary)
+            HStack(spacing: 5) {
+                Text(setting.name).foregroundStyle(SettingText())
+                if setting.info != nil {
+                    InfoButton.symbol.hidden().anchorPreference(key: InfoPlace.self, value: .bounds) { $0 }
+                }
+            }
+            if let description = model.reasonOff(for: setting) ?? setting.description, setting.type != .photoPath {
+                Text(description).font(.subheadline).foregroundStyle(SettingText(color: .textSecondary))
             }
         }
     }
@@ -62,7 +102,7 @@ private struct SettingValueRow: View {
             SettingLabel(setting: setting).frame(maxWidth: .infinity, alignment: .leading)
             Text(setting.shownValue)
                 .font(setting.type == .photoPath ? .subheadline.monospaced() : .body.monospacedDigit())
-                .foregroundStyle(Color.textSecondary)
+                .foregroundStyle(SettingText(color: .textSecondary))
         }
         .accessibilityElement(children: .combine)
     }
