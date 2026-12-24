@@ -42,13 +42,13 @@ private struct ChoiceRow: View {
         Button(action: pick) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(option.name).fontWeight(isPicked ? .semibold : .regular)
-                    Text(option.description).font(.subheadline).foregroundStyle(Color.textSecondary)
+                    Text(option.name).fontWeight(isPicked ? .semibold : .regular).foregroundStyle(SettingText())
+                    Text(option.description).font(.subheadline).foregroundStyle(SettingText(color: .textSecondary))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "checkmark")
                     .fontWeight(.semibold)
-                    .foregroundStyle(Color.accentPrimary)
+                    .foregroundStyle(SettingText(color: .accentPrimary))
                     .opacity(isPicked ? 1 : 0)
                     .accessibilityHidden(true)
             }
@@ -57,7 +57,7 @@ private struct ChoiceRow: View {
             .frame(minHeight: 56)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.setting)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
 }
