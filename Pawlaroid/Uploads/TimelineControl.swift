@@ -37,9 +37,8 @@ final class TimelineControl: UIView {
 
     override var accessibilityValue: String? {
         get {
-            guard let photos, let section else { return nil }
-            let count = photos.sections[section].photos.count
-            return "\(photos.sections[section].name), \(count == 1 ? "1 photo" : "\(count.formatted()) photos")"
+            guard let section = section.flatMap({ photos?.sections[$0] }) else { return nil }
+            return "\(section.name), \(section.photoCount)"
         }
         set {}
     }
