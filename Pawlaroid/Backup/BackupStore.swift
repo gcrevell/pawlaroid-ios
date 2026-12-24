@@ -104,6 +104,11 @@ actor BackupStore {
         }
     }
 
+    /// The IDs of every asset the server has a file of.
+    func storedIds() throws -> [(localId: String, cloudId: String?)] {
+        try database.query("SELECT local_id, cloud_id FROM stored_assets WHERE files <> '[]'") { ($0.text(0) ?? "", $0.text(1)) }
+    }
+
     func update(_ assets: [StoredAsset]) throws {
         try database.transaction { try write(assets) }
         tellWatchers(nil)

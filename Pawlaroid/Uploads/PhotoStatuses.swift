@@ -10,6 +10,9 @@ final class PhotoStatuses {
     private var uploads: [String: [Upload]] = [:]
     private var progress: UploadProgress?
     private var wake: AsyncStream<Void>.Continuation?
+    /// Nil for a photo that has none or whose lookup failed. Those are asked for again the next time.
+    private var cloudIds: [String: String?] = [:]
+    private var latest: (lookup: PhotoStatusLookup, settings: BackupSettings?)?
 
     /// The last known one, which can be out of date for a moment.
     subscript(photo: PHAsset) -> PhotoStatus? { known[photo.localIdentifier] }
@@ -23,6 +26,7 @@ final class PhotoStatuses {
     /// Follows the queue, the index, the settings and the bytes sent until the task is canceled.
     func follow(_ lookup: PhotoStatusLookup, settings: BackupSettings?, progress: UploadProgress) async {
         self.progress = progress
+        latest = (lookup, settings)
         let (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         self.wake = wake
         let changes = await lookup.store.changes()
@@ -46,6 +50,22 @@ final class PhotoStatuses {
             }
             // A busy queue changes far more often than anyone can see.
             try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// Shows what the local IDs tell first, then more after each chunk of cloud IDs. PhotoKit can take minutes to find them the first time.
+    func followTimeline(of photos: () -> GridPhotos?, show: (Timeline) -> Void) async {
+        cloudIds = cloudIds.filter { $0.value != nil }
+        while let shown = photos() {
+            guard let latest else { return show(shown.timeline) }
+            let answer = try? await latest.lookup.timeline(of: shown.photos, settings: latest.settings, knownCloudIds: cloudIds)
+            guard let (timeline, unknown) = answer, !Task.isCancelled else { return }
+            show(timeline)
+            if unknown.isEmpty, photos() === shown { return }
+            let chunk = Array(unknown.prefix(500))
+            let found = await latest.lookup.lookUpCloudIds(of: chunk)
+            for localId in chunk { cloudIds.updateValue(found[localId] ?? nil, forKey: localId) }
+            if Task.isCancelled { return }
         }
     }
 

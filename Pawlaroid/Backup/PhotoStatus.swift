@@ -53,6 +53,31 @@ struct PhotoStatusLookup: Sendable {
         return statuses
     }
 
+    /// PhotoKit takes minutes to list the files of a large library, so here a photo is uploaded once the server has
+    /// any file of it and none are left in the queue. The unknown ones are waiting, but their cloud IDs could tell more.
+    @concurrent func timeline(
+        of photos: [LibraryPhoto], settings: BackupSettings?, knownCloudIds: [String: String?]
+    ) async throws -> (timeline: Timeline, unknown: [String]) {
+        let localIds = photos.map(\.localId), here = Set(localIds)
+        let uploads = try await store.uploadStates(localIds: localIds)
+        let assets = try await store.storedIds()
+        let stored = Set(assets.map(\.localId))
+        let cloudIdsLeft = Set(assets.filter { !here.contains($0.localId) }.compactMap(\.cloudId))
+
+        let rules = BackupRules(settings: settings ?? BackupSettings(sections: []))
+        let timeline = Timeline(photos.map { photo in
+            let localId = photo.localId, upload = uploads[localId]
+            let isStored = stored.contains(localId) || knownCloudIds[localId]?.map(cloudIdsLeft.contains) == true
+            let isUploaded = upload == .uploaded || (upload == nil && isStored)
+            let isSkipped = upload == nil && rules.settingSkipping(photo) != nil
+            return Timeline.Photo(date: photo.takenAt, status: isUploaded ? .uploaded : isSkipped ? .skipped : .waiting)
+        }, calendar: .current)
+        let unknown = localIds.filter { uploads[$0] == nil && !stored.contains($0) && !knownCloudIds.keys.contains($0) }
+        return (timeline, cloudIdsLeft.isEmpty ? [] : unknown)
+    }
+
+    @concurrent func lookUpCloudIds(of localIds: [String]) async -> [String: String?] { cloudIds(localIds) }
+
     /// Nil for a photo that has no cloud ID. Leaves out a photo whose lookup failed.
     private static func cloudIds(of localIds: [String]) -> [String: String?] {
         PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: localIds).compactMapValues { result in
