@@ -172,8 +172,8 @@ final class UploadQueueTests {
     @Test("Everyone watching hears about a change once, and not about one that changes nothing", .timeLimit(.minutes(1)))
     func watching() async throws {
         let store = try BackupStore(folder: folder)
-        var first = await store.uploadChanges().makeAsyncIterator()
-        var second = await store.uploadChanges().makeAsyncIterator()
+        var first = await store.changes().makeAsyncIterator()
+        var second = await store.changes().makeAsyncIterator()
 
         _ = try await store.add([file(), file("pairedVideo")], for: "live")
         _ = try await store.add([file()], for: "live")
@@ -192,10 +192,26 @@ final class UploadQueueTests {
         }
     }
 
+    @Test("Someone watching hears when the index changes, for one photo or for any", .timeLimit(.minutes(1)))
+    func watchingIndex() async throws {
+        let store = try BackupStore(folder: folder)
+        var changes = await store.changes().makeAsyncIterator()
+        let stored = StoredAsset(id: 1, cloudId: "cloud:1", localId: "from another device", modifiedAt: nil, files: [])
+
+        _ = try await store.add([], for: "photo", indexing: stored)
+        try await store.update([stored])
+        try await store.replaceAll(with: [stored], at: now)
+        _ = try await store.add([file()], for: "last")
+
+        for expected in ["photo", nil, nil, "last"] {
+            #expect(await changes.next() == .some(expected))
+        }
+    }
+
     @Test("Watching ends when the store goes away", .timeLimit(.minutes(1)))
     func watchingEnds() async throws {
         var store: BackupStore? = try BackupStore(folder: folder)
-        var changes = try #require(await store?.uploadChanges()).makeAsyncIterator()
+        var changes = try #require(await store?.changes()).makeAsyncIterator()
 
         store = nil
 
