@@ -120,6 +120,29 @@ struct ScrubberTests {
         #expect(grid.view.contentOffset.y >= -100)
     }
 
+    @Test("The details show while the handle is held")
+    func details() {
+        scrubber.follow()
+        #expect(scrubber.details.alpha == 0)
+        hold(at: 9000)
+        #expect(scrubber.details.alpha == 1)
+        scrubber.endTracking(touch, with: nil)
+        #expect(scrubber.details.alpha == 0)
+    }
+
+    @Test("Bars that change during a drag leave the photos and the handle where they are")
+    func barsChange() {
+        hold(at: 9000)
+        drag(by: 20)
+        let offset = grid.view.contentOffset.y, center = scrubber.center.y
+        scrubber.details.timeline = GridPhotos.made(500).timeline
+        scrubber.details.layoutIfNeeded()
+        drag(by: 0)
+        #expect(grid.view.contentOffset.y == offset && scrubber.center.y == center)
+        drag(by: 1)
+        #expect(abs(scrubber.center.y - center - 1) < 0.001)
+    }
+
     @Test("Losing the touch lets go, and the grid scrolls again")
     func cancel() {
         hold(at: 9000)
