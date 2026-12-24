@@ -5,7 +5,7 @@ enum PhotoGridLayout {
     static let statusCardKind = "status-card"
 
     private static let spacing: CGFloat = 6
-    private static let margin: CGFloat = 16
+    static let margin: CGFloat = 16
 
     static func across(width: CGFloat, idiom: UIUserInterfaceIdiom) -> Int {
         let smallest: CGFloat = idiom == .pad ? 150 : 90
