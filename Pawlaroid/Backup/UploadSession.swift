@@ -118,10 +118,7 @@ actor UploadSession {
                 $0.remove(task)
                 return $0.isEmpty
             }
-            if needsStart, isLast {
-                needsStart = false
-                try? await start()
-            }
+            if needsStart, isLast, (try? await start()) != nil { needsStart = false }
         case .allFinished:
             await delegate.tellIOS()
         }

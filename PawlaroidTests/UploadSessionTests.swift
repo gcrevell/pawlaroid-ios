@@ -186,6 +186,20 @@ final class UploadSessionTests {
         #expect(stub.requests.count == 4)
     }
 
+    @Test("A start that fails is tried again at the next ending")
+    func failedStart() async throws {
+        let uploads = uploads(to: StubServer(failing: .cancelled))
+        try await uploads.start()
+        let upload = try await add("a", as: .uploading)
+        sessionStore.failures.withLock { $0 = 1 }
+        task(in: uploads, id: upload.id, sha256: "a").resume()
+        try await wait { sessionStore.failures.withLock { $0 } == 0 }
+
+        task(in: uploads, id: 999, sha256: "deleted").resume()
+
+        #expect(await next(1).map(\.upload.localId) == ["a"])
+    }
+
     @Test("The ending of a task that was replaced is ignored")
     func replacedTask() async throws {
         let stub = StubServer(hanging: true)
@@ -297,7 +311,18 @@ private final class FakeSessionStore: SessionStore {
         SavedSession(origin: "http://192.168.1.20:7875", token: "new", username: "alex", deviceId: 1, deviceName: "iPhone")
     )
 
-    func read() throws -> SavedSession? { session.withLock { $0 } }
+    let failures = Mutex(0)
+
+    func read() throws -> SavedSession? {
+        try failures.withLock {
+            guard $0 == 0 else {
+                $0 -= 1
+                throw CocoaError(.fileReadNoPermission)
+            }
+        }
+        return session.withLock { $0 }
+    }
+
     func save(_ session: SavedSession) throws {}
     func delete() throws {}
 }
