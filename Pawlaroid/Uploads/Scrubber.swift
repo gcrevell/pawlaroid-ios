@@ -4,13 +4,21 @@ import SwiftUI
 /// The handle on the right edge, which scrolls the whole library in one drag.
 final class Scrubber: UIControl {
     var photos: GridPhotos?
+    /// While the photos go by too fast to see, loading their thumbnails would only slow the drag down.
+    private(set) var isFast = false {
+        didSet { if isFast != oldValue { speedChanged() } }
+    }
 
     private let grid: UICollectionView
+    private let speedChanged: () -> Void
     private var place = 0.0
     private var held: (fingerToCenter: CGFloat, track: ClosedRange<CGFloat>)?
+    private var lastMove = 0.0
+    private var slowDown: Task<Void, Error>?
 
-    init(grid: UICollectionView) {
+    init(grid: UICollectionView, speedChanged: @escaping () -> Void) {
         self.grid = grid
+        self.speedChanged = speedChanged
         super.init(frame: CGRect(x: 0, y: 0, width: 32, height: 52))
         alpha = 0
         let glass = UIVisualEffectView(effect: UIGlassEffect())
@@ -27,7 +35,7 @@ final class Scrubber: UIControl {
         glass.contentView.addSubview(chevrons)
     }
 
-    required init?(coder: NSCoder) { fatalError("Scrubber is only made in code. Call init(grid:).") }
+    required init?(coder: NSCoder) { fatalError("Scrubber is only made in code. Call init(grid:speedChanged:).") }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         event?.type != .scroll && bounds.insetBy(dx: -6, dy: -8).contains(point)
@@ -60,7 +68,10 @@ final class Scrubber: UIControl {
         return true
     }
 
-    private func hold(_ touch: UITouch) { held = (center.y - touch.location(in: superview).y, track) }
+    private func hold(_ touch: UITouch) {
+        held = (center.y - touch.location(in: superview).y, track)
+        lastMove = touch.timestamp
+    }
 
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         guard let photos, let held else { return false }
@@ -72,13 +83,26 @@ final class Scrubber: UIControl {
         let center = min(max(touch.location(in: superview).y + held.fingerToCenter, track.lowerBound), track.upperBound)
         guard center != self.center.y else { return true }
         place = (center - track.lowerBound) / (track.upperBound - track.lowerBound)
+        let scroll = ScrubberScroll(grid: grid, photos: photos)
+        let screens = abs(scroll.offset(at: place) - grid.contentOffset.y) / grid.bounds.height
+        if screens > 10 * (touch.timestamp - lastMove) { speedUp() }
+        lastMove = touch.timestamp
         // The first layout measures the headers that come on screen.
         for _ in 0..<2 {
-            grid.contentOffset.y = ScrubberScroll(grid: grid, photos: photos).offset(at: place)
+            grid.contentOffset.y = scroll.offset(at: place)
             grid.layoutIfNeeded()
         }
         follow()
         return true
+    }
+
+    private func speedUp() {
+        isFast = true
+        slowDown?.cancel()
+        slowDown = Task {
+            try await Task.sleep(for: .milliseconds(100))
+            isFast = false
+        }
     }
 
     override func endTracking(_ touch: UITouch?, with event: UIEvent?) { letGo() }
@@ -87,6 +111,8 @@ final class Scrubber: UIControl {
 
     private func letGo() {
         held = nil
+        slowDown?.cancel()
+        isFast = false
         grid.isScrollEnabled = true
         follow()
     }

@@ -19,7 +19,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         didSet { scrubber.photos = photos }
     }
     private let statuses: PhotoStatuses
-    private lazy var scrubber = Scrubber(grid: collectionView)
+    private lazy var scrubber = Scrubber(grid: collectionView) { [weak self] in self?.scrubberSpeedChanged() }
     private var top: (any UIContentConfiguration)?
     private let images = PHCachingImageManager()
     private var thumbnailSize = CGSize.zero
@@ -64,9 +64,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
             if photos.assets !== self.photos?.assets {
                 self.photos = photos
                 // A thumbnail can become available without its photo changing. reconfigureItems would snap back a grid that's pulled down.
-                for case let cell as PhotoCell in collectionView.visibleCells {
-                    if let indexPath = collectionView.indexPath(for: cell) { configure(cell, at: indexPath) }
-                }
+                configureVisibleCells()
             }
             if let view = collectionView.supplementaryView(forElementKind: PhotoGridLayout.statusCardKind, at: IndexPath(index: 0)) as? UICollectionViewCell {
                 view.contentConfiguration = top
@@ -74,6 +72,17 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
             }
         }
         view.setNeedsLayout()
+    }
+
+    private func scrubberSpeedChanged() {
+        // A cell made ahead of time during a fast drag could come on screen later with no thumbnail.
+        collectionView.isPrefetchingEnabled = !scrubber.isFast
+        if scrubber.isFast {
+            images.stopCachingImagesForAllAssets()
+        } else {
+            configureVisibleCells()
+            statuses.lookUpNewCells()
+        }
     }
 
     override func scrollViewDidScroll(_ scrollView: UIScrollView) { scrubber.follow() }
@@ -109,8 +118,14 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         return cell
     }
 
+    private func configureVisibleCells() {
+        for case let cell as PhotoCell in collectionView.visibleCells {
+            if let indexPath = collectionView.indexPath(for: cell) { configure(cell, at: indexPath) }
+        }
+    }
+
     private func configure(_ cell: PhotoCell, at indexPath: IndexPath) {
-        guard let asset = photos?.asset(at: indexPath) else { return }
+        guard !scrubber.isFast, let asset = photos?.asset(at: indexPath) else { return }
         cell.photo = asset
         statuses.show(on: cell)
         cell.hasSmallBadge = PhotoGridLayout.across(width: collectionView.bounds.width, idiom: traitCollection.userInterfaceIdiom) > 3
@@ -146,6 +161,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     }
 
     override func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard !scrubber.isFast else { return }
         self.collectionView(collectionView, cancelPrefetchingForItemsAt: [indexPath])
     }
 }
