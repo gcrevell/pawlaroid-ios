@@ -42,8 +42,11 @@ final class SettingsModel {
     }
 
     func isLocked(_ setting: Setting) -> Bool {
-        reasonOff(for: setting) != nil
+        !isReachable || reasonOff(for: setting) != nil
     }
+
+    /// What VoiceOver adds to a control the lost server has locked.
+    var lockedHint: String { isReachable ? "" : "Can't reach your server" }
 
     func load() async {
         loadProblem = nil
@@ -132,7 +135,7 @@ final class SettingsModel {
 
     private func problem(_ error: any Error) -> APIError? {
         guard let error = error as? APIError else { return nil }
-        isReachable = error != .unreachable && error != .notPawlaroid
+        isReachable = !error.isLostServer
         return error
     }
 }
