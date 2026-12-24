@@ -20,5 +20,6 @@ struct Upload: Equatable, Sendable {
     let id: Int
     let localId: String
     let file: File
+    let state: State
     let tries: Int
 }

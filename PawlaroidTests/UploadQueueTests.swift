@@ -63,7 +63,7 @@ final class UploadQueueTests {
         #expect(try await store.uploadStates(localIds: ["1", "2", "3", "4", "unknown"]) == states)
         #expect(try await store.nextUploads(limit: 10, at: now + 59) == [])
         let upload = try #require(try await store.nextUploads(limit: 10, at: now + 60).first)
-        #expect(upload == Upload(id: upload.id, localId: "2", file: file, tries: 2))
+        #expect(upload == Upload(id: upload.id, localId: "2", file: file, state: .queued, tries: 2))
     }
 
     @Test("Adding a file that's waiting or uploading again keeps the first and gives back the new export", arguments: [Upload.State.queued, .uploading])
