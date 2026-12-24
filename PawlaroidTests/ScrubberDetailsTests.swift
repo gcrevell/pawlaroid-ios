@@ -12,11 +12,11 @@ struct ScrubberDetailsTests {
 
     init() { screen.addSubview(details) }
 
-    private func show(_ photos: [Timeline.Photo], handle: CGFloat = 200, textSize: UIContentSizeCategory = .large) {
+    private func show(_ photos: [Timeline.Photo], handle: CGFloat = 200, section: PhotoSection? = nil, textSize: UIContentSizeCategory = .large) {
         screen.traitOverrides.preferredContentSizeCategory = textSize
         screen.updateTraitsIfNeeded()
         details.timeline = Timeline(photos, calendar: .current)
-        details.follow(handle, on: track)
+        details.follow(handle, on: track, in: section)
         details.layoutIfNeeded()
     }
 
@@ -39,10 +39,10 @@ struct ScrubberDetailsTests {
     func barsByHandle() throws {
         show(photos(2026, 6, 10, .uploaded) + photos(2024, 6, 5, .uploaded) + photos(2024, 6, 5) + photos(2022, 6, 10))
         let middle = details.bars.waiting.lines[0]
-        details.follow(middle.minY, on: track)
+        details.follow(middle.minY, on: track, in: nil)
         #expect(isClose(details.barsByHandle.waiting.lines.map(\.width), [94]))
         #expect(isClose(details.barsByHandle.uploaded.lines.map(\.width), [47]))
-        details.follow(middle.minY + 11, on: track)
+        details.follow(middle.minY + 11, on: track, in: nil)
         #expect(isClose(details.barsByHandle.waiting.lines.map(\.width), [84 + 10 * exp(-0.5)]))
         #expect(isClose(details.bars.waiting.lines.map(\.width), [84, 84]))
     }
@@ -67,6 +67,15 @@ struct ScrubberDetailsTests {
         #expect(details.bars.uploaded.strokeColor == UIColor(color).resolvedColor(with: details.traitCollection).cgColor)
     }
 
+    @Test("Moving the handle to another section doesn't lay out the bars and years again")
+    func barsOnce() {
+        show(photos(2026, 6, 10) + photos(2024, 6, 5), section: PhotoSection(name: "June", photos: 0..<10))
+        let year = details.years.subviews.first
+        details.follow(500, on: track, in: PhotoSection(name: "Earlier this month", photos: 0..<1000))
+        details.layoutIfNeeded()
+        #expect(year != nil && details.years.subviews.first === year)
+    }
+
     @Test("The years are beside the bars, and leave some out before they overlap", arguments: [
         (15, .large, 1), (60, .large, 2), (15, .accessibilityExtraExtraExtraLarge, 1), (30, .accessibilityExtraExtraExtraLarge, 2),
     ] as [(Int, UIContentSizeCategory, Int)])
@@ -76,6 +85,21 @@ struct ScrubberDetailsTests {
         #expect(labels.map(\.text) == stride(from: 2026, to: 2026 - count, by: -step).map(String.init))
         #expect(labels.allSatisfy { $0.frame.maxX == 294 })
         #expect(zip(labels, labels.dropFirst()).allSatisfy { $0.frame.maxY <= $1.frame.minY })
+    }
+
+    @Test("The bubble stays on screen and clear of the bars, with its whole text", arguments: [
+        .large, .accessibilityExtraExtraExtraLarge,
+    ] as [UIContentSizeCategory], [200, 800])
+    func bubble(textSize: UIContentSizeCategory, handle: CGFloat) {
+        for name in ["Today", "September 30", "Earlier this month"] {
+            show(photos(2026, 6, 1) + photos(2012, 6, 1), handle: handle, section: PhotoSection(name: name, photos: 0..<12_345), textSize: textSize)
+            let frame = details.bubble.frame
+            #expect(frame.minX > 15.99 && frame.maxX < 402 - 117.99)
+            #expect(frame.minY >= 168 && frame.maxY <= 874)
+            #expect(details.name.bounds.width >= details.name.intrinsicContentSize.width || details.name.bounds.height > details.name.font.lineHeight * 1.5)
+            #expect(details.count.frame.maxY < details.bubble.bounds.height)
+            #expect(textSize != .large || frame.height == 59)
+        }
     }
 
     @Test("VoiceOver doesn't see any of it")

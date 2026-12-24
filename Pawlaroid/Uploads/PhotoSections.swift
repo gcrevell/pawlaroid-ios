@@ -3,6 +3,8 @@ import Foundation
 struct PhotoSection: Equatable, Sendable {
     let name: String
     let photos: Range<Int>
+
+    var photoCount: String { "\(photos.count.formatted()) \(photos.count == 1 ? "photo" : "photos")" }
 }
 
 enum PhotoSections: Sendable {

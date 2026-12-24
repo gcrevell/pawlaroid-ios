@@ -16,15 +16,27 @@ struct ScrubberScroll {
     }
 
     func offset(at place: Double) -> CGFloat {
-        guard place > 0, let photo = photos.timeline.photo(at: place) else { return top }
+        guard place > 0, let offset = topRow(at: place)?.offset else { return top }
         guard place < 1 else { return bottom }
+        let (start, speed) = lastStretch
+        return min(max(offset > start ? start + (offset - start) * speed : offset, top), bottom)
+    }
+
+    /// The one whose header is pinned, or has pushed the last one half off. Near the end, where the oldest photos can't
+    /// scroll up that far, it's the one the place is in.
+    func section(at place: Double) -> PhotoSection? {
+        guard let (row, offset) = topRow(at: place) else { return nil }
+        let photo = self.offset(of: row.upperBound) - offset < 22 ? row.upperBound : row.lowerBound
+        return photos.indexPath(of: min(photo, photos.count - 1)).map { photos.sections[$0.section] }
+    }
+
+    private func topRow(at place: Double) -> (photos: Range<Int>, offset: CGFloat)? {
+        guard let photo = photos.timeline.photo(at: place) else { return nil }
         var row = row(of: photo)
         if self.place(of: row.lowerBound) > place { row = self.row(of: row.lowerBound - 1) }
         let first = self.place(of: row.lowerBound), next = self.place(of: row.upperBound)
         let part = next > first ? (place - first) / (next - first) : 0
-        let offset = offset(of: row.lowerBound) + part * (offset(of: row.upperBound) - offset(of: row.lowerBound))
-        let (start, speed) = lastStretch
-        return min(max(offset > start ? start + (offset - start) * speed : offset, top), bottom)
+        return (row, offset(of: row.lowerBound) + part * (offset(of: row.upperBound) - offset(of: row.lowerBound)))
     }
 
     var place: Double {
