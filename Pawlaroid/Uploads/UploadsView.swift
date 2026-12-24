@@ -12,16 +12,18 @@ struct UploadsView: View {
     let session: SavedSession
     @Environment(AppModel.self) private var model
     @Environment(SettingsModel.self) private var settings: SettingsModel?
+    @Environment(\.backupStore) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoAccess = PhotoAccess()
     @State private var pickerPresenter = UIViewController()
     @State private var photos: GridPhotos?
+    @State private var statuses = PhotoStatuses()
     @State private var today = Calendar.current.startOfDay(for: .now)
 
     var body: some View {
         ZStack {
             if let photos {
-                PhotoGrid(photos: photos) {
+                PhotoGrid(photos: photos, statuses: statuses) {
                     VStack(spacing: 0) {
                         photoAccessCard
                         if photos.sections.isEmpty {
@@ -54,6 +56,9 @@ struct UploadsView: View {
         .task(id: photosToShow) {
             guard photoAccess.canSeePhotos else { return photos = nil }
             await GridPhotos.follow(for: settings?.settings) { if !Task.isCancelled { photos = $0 } }
+        }
+        .task(id: settings?.settings) {
+            if let store { await statuses.follow(PhotoStatusLookup(store: store), settings: settings?.settings) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             today = Calendar.current.startOfDay(for: .now)
