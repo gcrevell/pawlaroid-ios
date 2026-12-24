@@ -1,7 +1,7 @@
 import SatelliteNebula
 import SwiftUI
 
-private let unhyphenated = Locale.Language(identifier: "zxx")  // no linguistic content, so a value never wraps with a hyphen it doesn't have
+let unhyphenated = Locale.Language(identifier: "zxx")  // no linguistic content, so a value never wraps with a hyphen it doesn't have
 
 struct SettingsRow<Trailing: View>: View {
     let name: String

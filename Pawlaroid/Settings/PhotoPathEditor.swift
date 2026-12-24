@@ -5,10 +5,12 @@ import SwiftUI
 @MainActor @Observable
 final class PhotoPathEditor: NSObject, UITextViewDelegate, UITextPasteDelegate {
     private(set) var path: PhotoPath
+    private let original: PhotoPath
     @ObservationIgnored let textView = UITextView()
 
     init(_ text: String) {
-        path = PhotoPath(text)
+        original = PhotoPath(text)
+        path = original
         super.init()
         textView.font = UIFontMetrics(forTextStyle: .callout).scaledFont(for: .monospacedSystemFont(ofSize: 16, weight: .regular))
         textView.adjustsFontForContentSizeCategory = true
@@ -27,6 +29,10 @@ final class PhotoPathEditor: NSObject, UITextViewDelegate, UITextPasteDelegate {
         textView.delegate = self
         textView.pasteDelegate = self
         colorVariables()
+    }
+
+    func isChanged(from saved: String?) -> Bool {
+        path != original && path.text != saved
     }
 
     func add(_ variable: PhotoPath.Variable) {
