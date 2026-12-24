@@ -35,6 +35,16 @@ struct PhotoPathEditorTests {
         if editor.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: text) { view.insertText(text) }
     }
 
+    @Test("A path is changed once it differs from both the one it started as and the saved one")
+    func isChanged() {
+        let editor = editor("a|")
+        #expect(!editor.isChanged(from: "a"))
+        #expect(!editor.isChanged(from: "ab"))
+        enter("b", in: editor)
+        #expect(editor.isChanged(from: "a"))
+        #expect(!editor.isChanged(from: "ab"))
+    }
+
     @Test("A variable goes in at the cursor or in place of the selection, and the cursor lands after it", arguments: [
         ("a/|/b", "a/{YYYY}|/b"),
         ("|", "{YYYY}|"),

@@ -43,7 +43,7 @@ private struct PhotoPathSheet: View {
     }
 
     private var path: PhotoPath { editor.path }
-    private var isChanged: Bool { path.text != setting.value.text }
+    private var isChanged: Bool { editor.isChanged(from: setting.value.text) }
     private var problem: String? { isChanged ? path.problem : nil }
 
     var body: some View {
