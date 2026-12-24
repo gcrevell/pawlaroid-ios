@@ -151,21 +151,58 @@ final class UploadSessionTests {
         #expect(stub.requests.count == 1)
     }
 
-    @Test("A late answer reaches only its own photo, and only for this sign-in")
+    @Test("A late answer reaches only its own photo, and one for an earlier sign-in has the file sent again")
     func lateAnswers() async throws {
-        let uploads = uploads(to: StubServer(status: 201))
+        let stub = StubServer(status: 201)
+        let uploads = uploads(to: stub)
+        try await uploads.start()
         let reused = try await add("reused", as: .uploading), old = try await add("old", as: .uploading)
-        let last = try await add("last", as: .uploading)
         for task in [
             task(in: uploads, id: reused.id, sha256: "replaced"), task(in: uploads, id: old.id, sha256: "old", token: "old"),
-            task(in: uploads, id: last.id, sha256: "last"),
         ] {
             task.resume()
             try await wait { task.state == .completed }
         }
 
-        #expect(await next(1).map(\.upload.id) == [last.id])
-        #expect(try await store.uploadStates(localIds: ["reused", "old"]) == ["reused": .uploading, "old": .queued])
+        #expect(await next(1).map(\.upload.id) == [old.id])
+        #expect(stub.requests.map { $0.value(forHTTPHeaderField: "Authorization") } == ["Bearer new", "Bearer old", "Bearer new"])
+        #expect(try await store.uploadStates(localIds: ["reused", "old"]) == ["reused": .uploading, "old": .uploaded])
+    }
+
+    @Test("Files canceled by swiping the app away are sent again once, even when that's canceled too")
+    func swipedAway() async throws {
+        let stub = StubServer(failing: .cancelled)
+        let uploads = uploads(to: stub)
+        try await uploads.start()
+        for name in ["first", "second"] {
+            let upload = try await add(name, as: .uploading)
+            task(in: uploads, id: upload.id, sha256: name).resume()
+        }
+
+        let answers = await next(2)
+
+        #expect(Set(answers.map(\.upload.localId)) == ["first", "second"])
+        #expect(answers.map(\.status) == [nil, nil])
+        #expect(stub.requests.count == 4)
+    }
+
+    @Test("The ending of a task that was replaced is ignored")
+    func replacedTask() async throws {
+        let stub = StubServer(hanging: true)
+        let uploads = uploads(to: stub)
+        let upload = try await add("a"), other = try await add("other")
+        try await uploads.start()
+        try await wait { stub.requests.count == 2 }
+        let tasks = await uploads.session.allTasks
+        let replaced = try await runningTask(in: uploads, stub, id: upload.id, sha256: "a")
+
+        replaced.cancel()
+        try await wait { replaced.isCanceled }
+        tasks.first { $0.taskDescription == String(other.id) }?.cancel()
+
+        #expect(await next(1).map(\.upload.localId) == ["other"])
+        #expect(tasks.first { $0.taskDescription == String(upload.id) }?.state == .running)
+        #expect(try await store.uploadStates(localIds: ["a"]) == ["a": .uploading])
     }
 
     @Test("A finished upload that's still waiting to be handled isn't sent again")
