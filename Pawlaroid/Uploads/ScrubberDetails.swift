@@ -1,7 +1,7 @@
 import SatelliteNebula
 import SwiftUI
 
-/// What slides out from the edge while the handle is held: a bar for each month, with the years beside them.
+/// What slides out from the edge while the handle is held: a bar for each month, the years, and a bubble that says where you are.
 final class ScrubberDetails: UIView {
     struct Bars {
         let waiting = CAShapeLayer(), uploaded = CAShapeLayer()
@@ -10,8 +10,12 @@ final class ScrubberDetails: UIView {
     var timeline: Timeline? { didSet { setNeedsLayout() } }
     let bars = Bars(), barsByHandle = Bars()
     let years = UIView()
+    let bubble = UIVisualEffectView()
+    let name = UILabel(), count = UILabel()
     private let backdrop = CAGradientLayer(), guides = CAShapeLayer()
     private let slider = UIView(), line = UIView()
+    /// Resizing the bubble lays out the view it's in, and laying out every bar again would slow the drag down.
+    private let bubbleHolder = UIView()
     private var track: ClosedRange<CGFloat> = 0...1
     private var handle: CGFloat = 0
     private var edge: CGFloat { bounds.width - safeAreaInsets.right }
@@ -34,7 +38,22 @@ final class ScrubberDetails: UIView {
         slider.transform = Self.slidOut
         line.backgroundColor = UIColor(.textPrimary)
         line.layer.cornerRadius = 1
-        for view in [years, slider, line] { addSubview(view) }
+        let glass = UIGlassEffect()
+        glass.tintColor = UIColor(.surfacePanel.opacity(0.62))
+        bubble.effect = glass
+        bubble.cornerConfiguration = .uniformCorners(radius: .fixed(18))
+        let metrics = UIFontMetrics(forTextStyle: .subheadline)
+        name.font = metrics.scaledFont(for: .systemFont(ofSize: 15, weight: .bold))
+        count.font = metrics.scaledFont(for: .monospacedDigitSystemFont(ofSize: 15, weight: .regular))
+        for label in [name, count] {
+            label.textColor = UIColor(.textSecondary)
+            label.adjustsFontForContentSizeCategory = true
+            label.textAlignment = .center
+            label.numberOfLines = 0
+            bubble.contentView.addSubview(label)
+        }
+        for view in [years, slider, line, bubbleHolder] { addSubview(view) }
+        bubbleHolder.addSubview(bubble)
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitPreferredContentSizeCategory.self]) {
             (view: Self, _) in view.setNeedsLayout()
         }
@@ -51,12 +70,14 @@ final class ScrubberDetails: UIView {
         }
     }
 
-    func follow(_ handle: CGFloat, on track: ClosedRange<CGFloat>) {
+    func follow(_ handle: CGFloat, on track: ClosedRange<CGFloat>, in section: PhotoSection?) {
         if track != self.track {
             self.track = track
             setNeedsLayout()
         }
         self.handle = handle
+        name.text = section?.name
+        count.text = section?.photoCount
         layOutByHandle()
     }
 
@@ -82,7 +103,7 @@ final class ScrubberDetails: UIView {
         guides.strokeColor = color(isHighContrast ? .borderMuted : .borderDefault)
 
         // The years are never on a clear photo.
-        let solid = 108 + (years.subviews.map(\.bounds.width).max() ?? 0), width = solid / 0.65 + bounds.width - edge, top = track.lowerBound - 27
+        let solid = 108 + yearWidth, width = solid / 0.65 + bounds.width - edge, top = track.lowerBound - 27
         backdrop.frame = CGRect(x: bounds.width - width, y: top, width: width, height: bounds.height - top)
         backdrop.colors = [color(.surfacePage.opacity(0)), color(.surfacePage.opacity(0.95))]
         backdrop.locations = [0, (solid / 0.65 - solid) / width as NSNumber]
@@ -100,6 +121,8 @@ final class ScrubberDetails: UIView {
         layOutByHandle()
     }
 
+    private var yearWidth: CGFloat { years.subviews.map(\.bounds.width).max() ?? 0 }
+
     private func color(_ color: Color) -> CGColor { UIColor(color).resolvedColor(with: traitCollection).cgColor }
 
     private func y(_ place: Double) -> CGFloat { track.lowerBound + place * (track.upperBound - track.lowerBound) }
@@ -108,6 +131,17 @@ final class ScrubberDetails: UIView {
         line.frame = CGRect(x: edge - 110, y: handle - 1, width: 106, height: 2)
         let months = timeline?.months.filter { abs(y($0.place) - handle) < 40 } ?? []
         draw(months, in: barsByHandle) { gap in 10 * exp(-gap * gap / 242) }
+
+        let start = safeAreaInsets.left + 16
+        let room = CGSize(width: edge - 118 - start - 28, height: .greatestFiniteMagnitude)
+        let nameSize = name.sizeThatFits(room), countSize = count.sizeThatFits(room)
+        let width = max(nameSize.width, countSize.width)
+        name.frame = CGRect(x: 14, y: 10, width: width, height: nameSize.height)
+        count.frame = CGRect(x: 14, y: 12 + nameSize.height, width: width, height: countSize.height)
+        let size = CGSize(width: width + 28, height: nameSize.height + countSize.height + 23)
+        let x = max(edge - 129 - yearWidth - size.width, start)
+        bubble.frame = CGRect(
+            x: x, y: max(min(handle, track.upperBound) - size.height / 2, track.lowerBound - 32), width: size.width, height: size.height)
     }
 
     private func draw(_ months: [Timeline.Month], in bars: Bars, extra: (_ gap: CGFloat) -> CGFloat) {
