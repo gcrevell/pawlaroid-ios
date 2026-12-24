@@ -95,7 +95,8 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
 
     private func configure(_ cell: PhotoCell, at indexPath: IndexPath) {
         guard let asset = photos?.asset(at: indexPath) else { return }
-        cell.accessibilityLabel = LibraryPhoto(asset).spokenName
+        cell.photo = asset
+        cell.hasSmallBadge = PhotoGridLayout.across(width: collectionView.bounds.width, idiom: traitCollection.userInterfaceIdiom) > 3
         if let thumbnail = thumbnailsBeforeReload[asset] { cell.thumbnail.image = thumbnail }
         cell.show { [images] show in
             let request = images.requestImage(for: asset, targetSize: currentThumbnailSize, contentMode: .aspectFill, options: nil) { image, _ in
