@@ -103,7 +103,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     private func configure(_ cell: PhotoCell, at indexPath: IndexPath) {
         guard let asset = photos?.asset(at: indexPath) else { return }
         cell.photo = asset
-        cell.status = statuses[asset]
+        statuses.show(on: cell)
         cell.hasSmallBadge = PhotoGridLayout.across(width: collectionView.bounds.width, idiom: traitCollection.userInterfaceIdiom) > 3
         if let thumbnail = thumbnailsBeforeReload[asset] { cell.thumbnail.image = thumbnail }
         cell.show { [images] show in
@@ -132,7 +132,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
 
     override func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard let cell = cell as? PhotoCell else { return }
-        cell.status = cell.photo.flatMap { statuses[$0] }
+        statuses.show(on: cell)
         statuses.lookUpNewCells()
     }
 

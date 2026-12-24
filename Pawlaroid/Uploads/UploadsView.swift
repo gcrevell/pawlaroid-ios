@@ -13,6 +13,7 @@ struct UploadsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsModel.self) private var settings: SettingsModel?
     @Environment(\.backupStore) private var store
+    @Environment(UploadProgress.self) private var progress: UploadProgress?
     @Environment(\.scenePhase) private var scenePhase
     @State private var photoAccess = PhotoAccess()
     @State private var pickerPresenter = UIViewController()
@@ -58,7 +59,7 @@ struct UploadsView: View {
             await GridPhotos.follow(for: settings?.settings) { if !Task.isCancelled { photos = $0 } }
         }
         .task(id: settings?.settings) {
-            if let store { await statuses.follow(PhotoStatusLookup(store: store), settings: settings?.settings) }
+            if let store, let progress { await statuses.follow(PhotoStatusLookup(store: store), settings: settings?.settings, progress: progress) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             today = Calendar.current.startOfDay(for: .now)
