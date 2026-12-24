@@ -370,6 +370,20 @@ struct SettingsModelTests {
         #expect(locked.allSatisfy { $0.accessibilityTraits.contains(.notEnabled) && $0.accessibilityHint == "Can't reach your server" })
     }
 
+    @Test("Taking a failure leaves the others, and it's gone from the page")
+    func takesSaveProblem() async {
+        await model.load()
+        let path = model.change(.photoPath, to: .text("a//b"))
+        await api.answerSave(failing: refusal)
+        await path.value
+        let videos = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: refusal)
+        await videos.value
+        #expect(model.takeSaveProblem(for: .photoPath) == refusal)
+        #expect(model.takeSaveProblem(for: .photoPath) == nil)
+        #expect(model.saveProblems == [.videos: refusal])
+    }
+
     @Test("Popping the Backup settings page forgets its failures, and still saves a waiting change")
     func poppingThePage() async throws {
         func root(_ path: [Int]) -> some View {
