@@ -15,6 +15,14 @@ struct ScrubberScroll {
         return photos.count > 0 && bottom > first && grid.contentOffset.y > first + 0.5
     }
 
+    /// The section whose header is at the top.
+    var section: Int? {
+        let atTop = photos.sections.lastIndex { offset(of: $0.photos.lowerBound) < grid.contentOffset.y + 0.5 }
+        return atTop ?? photos.sections.indices.first
+    }
+
+    func offset(ofSection section: Int) -> CGFloat { min(offset(of: photos.sections[section].photos.lowerBound), bottom) }
+
     func offset(at place: Double) -> CGFloat {
         guard place > 0, let offset = topRow(at: place)?.offset else { return top }
         guard place < 1 else { return bottom }
