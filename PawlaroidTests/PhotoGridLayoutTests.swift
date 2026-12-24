@@ -105,10 +105,11 @@ struct PhotoGridLayoutTests {
 }
 
 @MainActor
-private final class Grid: NSObject, UICollectionViewDataSource {
+final class Grid: NSObject, UICollectionViewDataSource {
     let view: UICollectionView
 
-    init(width: CGFloat, height: CGFloat, idiom: UIUserInterfaceIdiom, textSize: UIContentSizeCategory = .large) {
+    init(width: CGFloat, height: CGFloat, idiom: UIUserInterfaceIdiom, textSize: UIContentSizeCategory = .large, counts: [Int] = [40, 40, 40]) {
+        self.counts = counts
         view = UICollectionView(frame: CGRect(x: 0, y: 0, width: width, height: height), collectionViewLayout: PhotoGridLayout.make())
         super.init()
         view.traitOverrides.userInterfaceIdiom = idiom
@@ -148,7 +149,7 @@ private final class Grid: NSObject, UICollectionViewDataSource {
         view.layoutIfNeeded()
     }
 
-    var counts = [40, 40, 40]
+    var counts: [Int]
 
     func numberOfSections(in collectionView: UICollectionView) -> Int { counts.count }
 
