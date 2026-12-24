@@ -35,7 +35,7 @@ struct SettingView: View {
         case .boolean: SwitchSetting(setting: setting)
         case .dropdown: ChoiceSetting(setting: setting)
         case .number: NumberSetting(setting: setting)
-        case .photoPath: SettingValueRow(setting: setting)
+        case .photoPath: PhotoPathSetting(setting: setting)
         }
     }
 }
@@ -89,22 +89,5 @@ private struct SwitchSetting: View {
         }
         .tint(.accentPrimaryDeep)
         .padding(.trailing, 2)
-    }
-}
-
-private struct SettingValueRow: View {
-    let setting: Setting
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let isStacked = setting.type == .photoPath || dynamicTypeSize.isAccessibilitySize
-        let layout = isStacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            SettingLabel(setting: setting).frame(maxWidth: .infinity, alignment: .leading)
-            Text(setting.shownValue)
-                .font(setting.type == .photoPath ? .subheadline.monospaced() : .body.monospacedDigit())
-                .foregroundStyle(SettingText(color: .textSecondary))
-        }
-        .accessibilityElement(children: .combine)
     }
 }

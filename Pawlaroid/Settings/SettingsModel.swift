@@ -109,6 +109,10 @@ final class SettingsModel {
         saveProblems = [:]
     }
 
+    func takeSaveProblem(for key: SettingKey) -> APIError? {
+        saveProblems.removeValue(forKey: key)
+    }
+
     private func send(_ change: Change, for key: SettingKey) async {
         var isLatest: Bool { unsaved[key]?.attempt == change.attempt }
         guard isLatest else { return }
