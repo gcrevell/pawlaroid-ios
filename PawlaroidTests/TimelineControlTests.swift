@@ -138,6 +138,7 @@ struct TimelineControlTests {
 
         let controller = PhotoGridController(statuses: PhotoStatuses())
         let elements = try #require(controller.view.accessibilityElements)
+        #expect(elements.count == 2)
         #expect(elements.first is TimelineControl)
         #expect(elements.last as? UIView == controller.collectionView)
     }
