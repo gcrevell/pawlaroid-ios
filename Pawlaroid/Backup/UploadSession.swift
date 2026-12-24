@@ -27,6 +27,9 @@ actor UploadSession {
     private var lastStart: Task<Void, any Error>?
     private var hasMatched = false
     private var account: SavedSession?
+    /// The latest task made for each row since the app launched.
+    private var newTasks: [Int: Int] = [:]
+    private var needsStart = false
 
     init(
         store: BackupStore, sessionStore: any SessionStore, configuration: URLSessionConfiguration = UploadSession.background,
@@ -84,6 +87,7 @@ actor UploadSession {
             }
             let task = session.uploadTask(with: request, fromFile: export)
             task.taskDescription = String(upload.id)
+            newTasks[upload.id] = task.taskIdentifier
             task.resume()
         }
     }
@@ -110,7 +114,14 @@ actor UploadSession {
             if let upload = try? await upload(for: task) { await sent(upload, bytes) }
         case .finished(let task, let body, let error):
             try? await finish(task, body, error)
-            delegate.unhandled.withLock { _ = $0.remove(task) }
+            let isLast = delegate.unhandled.withLock {
+                $0.remove(task)
+                return $0.isEmpty
+            }
+            if needsStart, isLast {
+                needsStart = false
+                try? await start()
+            }
         case .allFinished:
             await delegate.tellIOS()
         }
@@ -118,18 +129,22 @@ actor UploadSession {
 
     private func finish(_ task: URLSessionTask, _ body: Data, _ error: URLError?) async throws {
         guard let upload = try await upload(for: task) else { return }
-        if error?.code != .cancelled, isCurrent(task, upload, try sessionStore.read()) {
+        // Swiping the app away cancels its tasks, and the next launch hears about it.
+        let wasSwipedAway = error?.code == .cancelled && newTasks[upload.id] == nil
+        if !wasSwipedAway, isCurrent(task, upload, try sessionStore.read()) {
             let response = task.response?.url == task.originalRequest?.url ? task.response as? HTTPURLResponse : nil
             await finished(FinishedUpload(upload: upload, status: response?.statusCode, body: body))
         } else {
             try await store.move(upload.id, to: .queued)
+            needsStart = true
         }
     }
 
     /// A replaced database starts its IDs over, so the ID alone could be another photo's.
     private func upload(for task: URLSessionTask) async throws -> Upload? {
         guard let id = task.taskDescription.flatMap(Int.init), let upload = try await store.upload(id),
-              let path = Self.path(for: upload.file), task.originalRequest?.url?.path().hasSuffix(path) == true
+              let path = Self.path(for: upload.file), task.originalRequest?.url?.path().hasSuffix(path) == true,
+              newTasks[id] == nil || newTasks[id] == task.taskIdentifier
         else { return nil }
         return upload
     }
