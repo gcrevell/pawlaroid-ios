@@ -30,6 +30,8 @@ actor UploadSession {
     /// The latest task made for each row since the app launched.
     private var newTasks: [Int: Int] = [:]
     private var needsStart = false
+    /// By task, so the store is read once for a task and not each time some of it is sent.
+    private var sending: [Int: Upload] = [:]
 
     init(
         store: BackupStore, sessionStore: any SessionStore, configuration: URLSessionConfiguration = UploadSession.background,
@@ -111,8 +113,11 @@ actor UploadSession {
     private func handle(_ event: UploadDelegate.Event) async {
         switch event {
         case .sent(let task, let bytes):
-            if let upload = try? await upload(for: task) { await sent(upload, bytes) }
+            let id = task.taskIdentifier
+            if sending[id] == nil { sending[id] = try? await upload(for: task) }
+            if let upload = sending[id] { await sent(upload, bytes) }
         case .finished(let task, let body, let error):
+            sending[task.taskIdentifier] = nil
             try? await finish(task, body, error)
             let isLast = delegate.unhandled.withLock {
                 $0.remove(task)

@@ -184,9 +184,14 @@ actor BackupStore {
         try uploads("id = ?", [id]).first
     }
 
+    /// All of each photo's files in the queue, by local ID.
+    func uploads(localIds: [String]) throws -> [String: [Upload]] {
+        Dictionary(grouping: try uploads("local_id IN (SELECT value FROM json_each(?))", [json(localIds)]), by: \.localId)
+    }
+
     private func uploads(_ condition: String, _ values: [(any SQLiteValue)?]) throws -> [Upload] {
         try database.query(
-            "SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, tries FROM uploads WHERE \(condition)", values
+            "SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, state, tries FROM uploads WHERE \(condition)", values
         ) { row in
             Upload(
                 id: row.int(0),
@@ -199,7 +204,8 @@ actor BackupStore {
                     size: row.int(6),
                     export: row.text(7) ?? ""
                 ),
-                tries: row.int(8)
+                state: Upload.State(rawValue: row.int(8)) ?? .failed,
+                tries: row.int(9)
             )
         }
     }

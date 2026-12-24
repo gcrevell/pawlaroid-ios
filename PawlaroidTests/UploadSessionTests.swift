@@ -253,6 +253,25 @@ final class UploadSessionTests {
         #expect(try await store.uploadStates(localIds: ["a"]) == ["a": .uploaded])
     }
 
+    @Test("Each report of bytes sent names its upload, and only a task's first one reads the store")
+    func bytesSent() async throws {
+        let stub = StubServer(hanging: true)
+        let (reports, report) = AsyncStream.makeStream(of: (upload: Upload, bytes: Int).self)
+        let uploads = UploadSession(
+            store: store, sessionStore: sessionStore, configuration: stub.configuration, sent: { report.yield(($0, $1)) }, finished: { _ in })
+        let upload = try await add("a", as: .uploading)
+        let task = try await runningTask(in: uploads, stub, id: upload.id, sha256: "a")
+        let delegate = try #require(uploads.session.delegate as? any URLSessionTaskDelegate)
+        var next = reports.makeAsyncIterator()
+
+        for bytes in [10, 20] {
+            delegate.urlSession?(uploads.session, task: task, didSendBodyData: 10, totalBytesSent: Int64(bytes), totalBytesExpectedToSend: 30)
+            let sent = try #require(await next.next())
+            #expect(sent.upload.localId == "a" && sent.upload.state == .uploading && sent.bytes == bytes)
+            try await store.move(upload.id, to: .failed)
+        }
+    }
+
     private func uploads(to stub: StubServer, handling: @escaping @Sendable () async -> Void = {}) -> UploadSession {
         UploadSession(store: store, sessionStore: sessionStore, configuration: stub.configuration) { [report, store] in
             await handling()
