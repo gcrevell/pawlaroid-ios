@@ -99,7 +99,7 @@ private struct Output {
     }
 }
 
-private extension AssetDescription.FileType {
+extension AssetDescription.FileType {
     init?(_ type: PHAssetResourceType) {
         switch type {
         case .photo: self = .photo

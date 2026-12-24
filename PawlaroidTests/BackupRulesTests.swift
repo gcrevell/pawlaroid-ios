@@ -82,7 +82,7 @@ struct BackupRulesTests {
     @Test("The library is listed newest first, with hidden photos and every burst frame only when their settings are on")
     func fetchOptions() {
         for (off, hidden, bursts) in [([], true, true), ([.hiddenPhotos], false, true), ([.allBurstFrames], true, false)] as [([SettingKey], Bool, Bool)] {
-            let options = DevicePhotoLibrary.options(for: settings(off: off))
+            let options = DevicePhotoLibrary.options(for: BackupSettings(off: off))
             #expect(options.includeHiddenAssets == hidden)
             #expect(options.includeAllBurstAssets == bursts)
             #expect(options.sortDescriptors == [NSSortDescriptor(key: "creationDate", ascending: false)])
@@ -97,20 +97,22 @@ struct BackupRulesTests {
     }
 
     private func rules(off: [SettingKey] = [], edits: BackupSettings.Edits = .both) -> BackupRules {
-        BackupRules(settings: settings(off: off, edits: edits))
-    }
-
-    private func settings(off: [SettingKey], edits: BackupSettings.Edits = .both) -> BackupSettings {
-        func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue) -> Setting {
-            Setting(key: key, type: type, name: "", description: nil, info: nil, disabledWhen: nil, min: nil, max: nil, step: nil, unit: nil, options: nil, value: value)
-        }
-        let settings = off.map { setting($0, .boolean, .bool(false)) } + [setting(.edits, .dropdown, .text(edits.rawValue))]
-        return BackupSettings(sections: [.init(id: "uploads", name: "", icon: "", description: "", adminOnly: false, settings: settings)])
+        BackupRules(settings: BackupSettings(off: off, edits: edits))
     }
 }
 
 private extension LibraryPhoto {
     init(_ mediaType: PHAssetMediaType, _ mediaSubtypes: PHAssetMediaSubtype = []) {
         self.init(localId: "", mediaType: mediaType, mediaSubtypes: mediaSubtypes, takenAt: nil, modifiedAt: nil)
+    }
+}
+
+extension BackupSettings {
+    init(off: [SettingKey], edits: Edits = .both) {
+        func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue) -> Setting {
+            Setting(key: key, type: type, name: "", description: nil, info: nil, disabledWhen: nil, min: nil, max: nil, step: nil, unit: nil, options: nil, value: value)
+        }
+        let settings = off.map { setting($0, .boolean, .bool(false)) } + [setting(.edits, .dropdown, .text(edits.rawValue))]
+        self.init(sections: [.init(id: "uploads", name: "", icon: "", description: "", adminOnly: false, settings: settings)])
     }
 }
