@@ -1,7 +1,7 @@
 import SatelliteNebula
 import SwiftUI
 
-/// What slides out from the edge while the handle is held: a bar for each month.
+/// What slides out from the edge while the handle is held: a bar for each month, with the years beside them.
 final class ScrubberDetails: UIView {
     struct Bars {
         let waiting = CAShapeLayer(), uploaded = CAShapeLayer()
@@ -9,7 +9,8 @@ final class ScrubberDetails: UIView {
 
     var timeline: Timeline? { didSet { setNeedsLayout() } }
     let bars = Bars(), barsByHandle = Bars()
-    private let backdrop = CAGradientLayer()
+    let years = UIView()
+    private let backdrop = CAGradientLayer(), guides = CAShapeLayer()
     private let slider = UIView(), line = UIView()
     private var track: ClosedRange<CGFloat> = 0...1
     private var handle: CGFloat = 0
@@ -20,9 +21,12 @@ final class ScrubberDetails: UIView {
         alpha = 0
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
+        // Larger years leave too little room beside them.
+        maximumContentSizeCategory = .accessibilityLarge
         backdrop.startPoint = CGPoint(x: 0, y: 0.5)
         backdrop.endPoint = CGPoint(x: 1, y: 0.5)
         layer.addSublayer(backdrop)
+        layer.addSublayer(guides)
         for bar in [bars.waiting, bars.uploaded, barsByHandle.waiting, barsByHandle.uploaded] {
             bar.lineCap = .round
             slider.layer.addSublayer(bar)
@@ -30,8 +34,8 @@ final class ScrubberDetails: UIView {
         slider.transform = Self.slidOut
         line.backgroundColor = UIColor(.textPrimary)
         line.layer.cornerRadius = 1
-        for view in [slider, line] { addSubview(view) }
-        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) {
+        for view in [years, slider, line] { addSubview(view) }
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self, UITraitPreferredContentSizeCategory.self]) {
             (view: Self, _) in view.setNeedsLayout()
         }
     }
@@ -59,7 +63,26 @@ final class ScrubberDetails: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let isHighContrast = traitCollection.accessibilityContrast == .high
-        let solid: CGFloat = 108, width = solid / 0.65 + bounds.width - edge, top = track.lowerBound - 27
+        let font = UIFontMetrics(forTextStyle: .caption1)
+            .scaledFont(for: .monospacedDigitSystemFont(ofSize: 12, weight: .medium), compatibleWith: traitCollection)
+        let shownYears = timeline?.years(spacing: (font.lineHeight + 2) / (track.upperBound - track.lowerBound)) ?? []
+        let lines = CGMutablePath()
+        years.subviews.forEach { $0.removeFromSuperview() }
+        for year in shownYears {
+            let label = UILabel()
+            label.text = year.name
+            label.font = font
+            label.textColor = UIColor(isHighContrast ? .textPrimary : .textSecondary)
+            label.sizeToFit()
+            label.center = CGPoint(x: edge - 108 - label.bounds.width / 2, y: y(year.place))
+            years.addSubview(label)
+            lines.addLines(between: [CGPoint(x: edge - 110, y: label.center.y), CGPoint(x: edge - 8, y: label.center.y)])
+        }
+        guides.path = lines
+        guides.strokeColor = color(isHighContrast ? .borderMuted : .borderDefault)
+
+        // The years are never on a clear photo.
+        let solid = 108 + (years.subviews.map(\.bounds.width).max() ?? 0), width = solid / 0.65 + bounds.width - edge, top = track.lowerBound - 27
         backdrop.frame = CGRect(x: bounds.width - width, y: top, width: width, height: bounds.height - top)
         backdrop.colors = [color(.surfacePage.opacity(0)), color(.surfacePage.opacity(0.95))]
         backdrop.locations = [0, (solid / 0.65 - solid) / width as NSNumber]
