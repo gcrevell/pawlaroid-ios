@@ -1,6 +1,7 @@
 import Photos
 import Synchronization
 import Testing
+import UIKit
 @testable import Pawlaroid
 
 @MainActor
@@ -213,6 +214,22 @@ final class PhotoStatusesTests {
         answer.signal()
         await following.value
         #expect(uploadedMonths == [1])
+        #expect(asked.withLock { $0.count } == 1)
+    }
+
+    @Test("The timeline stops when the grid goes away", .timeLimit(.minutes(1)))
+    func gridGoesAway() async throws {
+        let answer = DispatchSemaphore(value: 0)
+        try await followStored { answer.wait() }
+        var grid: PhotoGridController? = PhotoGridController(statuses: statuses)
+        grid?.show(photos, top: UIListContentConfiguration.cell())
+        try await until { self.asked.withLock { $0.count } == 1 }
+
+        weak let shown = grid
+        grid = nil
+        try await until { shown == nil }
+        for _ in 0..<3 { answer.signal() }
+        try await Task.sleep(for: .milliseconds(300))
         #expect(asked.withLock { $0.count } == 1)
     }
 
