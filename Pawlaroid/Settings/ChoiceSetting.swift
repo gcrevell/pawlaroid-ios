@@ -37,6 +37,7 @@ private struct ChoiceRow: View {
     let option: Setting.Option
     let isPicked: Bool
     let pick: () -> Void
+    @Environment(SettingsModel.self) private var model
 
     var body: some View {
         Button(action: pick) {
@@ -59,5 +60,6 @@ private struct ChoiceRow: View {
         }
         .buttonStyle(.setting)
         .accessibilityAddTraits(isPicked ? .isSelected : [])
+        .accessibilityHint(model.lockedHint)
     }
 }
