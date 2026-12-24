@@ -64,6 +64,41 @@ struct PhotoCellTests {
         #expect(name(nil) == "\(kind), no date")
     }
 
+    @Test("A badge keeps its thumbnail, is read with the photo, and goes when the cell is reused")
+    func badge() {
+        cell.show(loads.start)
+        loads.show[0](beach)
+        cell.photo = FakePhoto("beach")
+        #expect(cell.badge.isHidden)
+        for (status, spoken) in [
+            (.queued, "queued"), (.uploading, "uploading"), (.uploaded, "uploaded"), (.failed, "couldn't upload"), (.skipped, "skipped"),
+        ] as [(PhotoStatus, String)] {
+            cell.status = status
+            #expect(!cell.badge.isHidden)
+            #expect(cell.accessibilityLabel == "Photo, no date")
+            #expect(cell.accessibilityValue == spoken)
+        }
+        #expect(cell.thumbnail.image === beach)
+        #expect(loads.show.count == 1)
+
+        cell.prepareForReuse()
+        #expect(cell.badge.isHidden)
+        #expect(cell.accessibilityValue == nil)
+    }
+
+    @Test("A badge is 26 points, or 22 when small", arguments: [(false, 26, 7), (true, 22, 5)] as [(Bool, CGFloat, CGFloat)])
+    func badgeSize(isSmall: Bool, side: CGFloat, margin: CGFloat) {
+        cell.frame = CGRect(x: 0, y: 0, width: 116, height: 116)
+        cell.hasSmallBadge = isSmall
+        cell.layoutIfNeeded()
+        #expect(cell.badge.frame == CGRect(x: 116 - margin - side, y: 116 - margin - side, width: side, height: side))
+    }
+
+    @Test("A video's length is in minutes and seconds, with hours when it has them", arguments: [
+        (0.4, "0:00"), (34.4, "0:34"), (75, "1:15"), (3599.4, "59:59"), (3599.6, "1:00:00"), (3725, "1:02:05"), (.nan, nil),
+    ] as [(TimeInterval, String?)])
+    func length(seconds: TimeInterval, expected: String?) { #expect(PhotoCell.length(seconds) == expected) }
+
     @Test("VoiceOver can move from header to header")
     func headerTrait() { #expect(PhotoHeader().label.accessibilityTraits.contains(.header)) }
 
