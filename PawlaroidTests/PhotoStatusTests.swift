@@ -1,0 +1,162 @@
+import Photos
+import Synchronization
+import Testing
+@testable import Pawlaroid
+
+final class PhotoStatusTests {
+    let folder = URL.temporaryDirectory.appending(path: "PhotoStatusTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+
+    deinit {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    @Test("Each state gives its badge", arguments: [
+        (.queued, .queued), (.uploading, .uploading), (.uploaded, .uploaded), (.failed, .failed), (nil, .queued),
+    ] as [(Upload.State?, PhotoStatus)])
+    func states(upload: Upload.State?, expected: PhotoStatus) {
+        #expect(status(upload: upload) == expected)
+    }
+
+    @Test("The queue comes before the index", arguments: [
+        (.queued, .queued), (.uploading, .uploading), (.failed, .failed), (.uploaded, .uploaded), (nil, .uploaded),
+    ] as [(Upload.State?, PhotoStatus)])
+    func queueBeforeIndex(upload: Upload.State?, expected: PhotoStatus) {
+        #expect(status(upload: upload, stored: ["photo"]) == expected)
+    }
+
+    @Test("A setting skips a photo that isn't stored or waiting, and a stored one stays Uploaded")
+    func skipped() {
+        let noScreenshots = BackupSettings(off: [.screenshots])
+        #expect(status(.photoScreenshot, settings: noScreenshots) == .skipped)
+        #expect(status(.photoScreenshot, stored: [], settings: noScreenshots) == .skipped)
+        #expect(status(.photoScreenshot, stored: ["photo"], settings: noScreenshots) == .uploaded)
+        #expect(status(.photoScreenshot, stored: ["photo"], storedAt: FakePhoto.modified - 1, settings: noScreenshots) == .uploaded)
+        #expect(status(.photoScreenshot, upload: .queued, settings: noScreenshots) == .queued)
+        #expect(status(settings: noScreenshots) == .queued)
+    }
+
+    @Test("A Live Photo is Uploaded only once both of its files are, unless the settings leave out its video")
+    func livePhoto() {
+        let live: Set<PHAssetResourceType> = [.photo, .pairedVideo]
+        #expect(status(stored: ["photo"], files: live) == .queued)
+        #expect(status(stored: ["pairedVideo"], files: live) == .queued)
+        #expect(status(stored: ["photo", "pairedVideo"], files: live) == .uploaded)
+        #expect(status(stored: ["photo"], files: live, settings: BackupSettings(off: [.livePhotoVideos])) == .uploaded)
+    }
+
+    @Test("A photo changed since it was stored isn't Uploaded, and the server's dates have only milliseconds")
+    func changedSince() {
+        #expect(status(stored: ["photo"], storedAt: FakePhoto.modified - 0.0004) == .uploaded)
+        #expect(status(stored: ["photo"], storedAt: FakePhoto.modified - 1) == .queued)
+        #expect(status(stored: ["photo"], storedAt: nil) == .queued)
+        #expect(status(upload: .uploaded, stored: ["photo"], storedAt: FakePhoto.modified - 1) == .queued)
+    }
+
+    @Test("A photo with no files to back up is Skipped, even when the index has it")
+    func noFiles() {
+        #expect(status(files: [.audio]) == .skipped)
+        #expect(status(stored: [], files: []) == .skipped)
+    }
+
+    @Test("Before the settings load, a photo has a badge only if no setting could change it")
+    func noSettings() {
+        #expect(status(upload: .failed, settings: nil) == .failed)
+        #expect(status(stored: ["photo", "alternatePhoto"], files: [.photo, .alternatePhoto], settings: nil) == .uploaded)
+        #expect(status(stored: ["photo"], files: [.photo, .alternatePhoto], settings: nil) == nil)
+        #expect(status(settings: nil) == nil)
+    }
+
+    @Test("When a photo's files differ, a failed one shows first, then one uploading, then one waiting")
+    func filesDiffer() async throws {
+        let store = try BackupStore(folder: folder)
+        let states: [String: [Upload.State]] = [
+            "failed": [.uploaded, .queued, .failed, .uploading], "uploading": [.uploaded, .uploading, .queued],
+            "queued": [.queued, .uploaded], "uploaded": [.uploaded, .uploaded],
+        ]
+        for (localId, states) in states {
+            _ = try await store.add(states.indices.map { file("\($0)") }, for: localId)
+        }
+        for upload in try await store.nextUploads(limit: 100) {
+            let state = try #require(states[upload.localId]?[Int(upload.file.sha256)!])
+            try await store.move(upload.id, to: state)
+        }
+
+        let statuses = try await lookup(in: store, cloudIds: ["uploaded": nil]).statuses(of: states.keys.map(FakePhoto.init), settings: BackupSettings(off: []))
+
+        #expect(statuses == ["failed": .failed, "uploading": .uploading, "queued": .queued, "uploaded": .uploaded])
+    }
+
+    @Test("The index is matched by cloud ID first, then by local ID for an asset with none, and a photo with no answer has no status")
+    func matching() async throws {
+        let store = try BackupStore(folder: folder)
+        try await store.update([
+            stored(1, cloudId: "cloud:both", localId: "another device's"),
+            stored(2, cloudId: nil, localId: "both", files: []),
+            stored(3, cloudId: nil, localId: "local"),
+            stored(4, cloudId: "cloud:other", localId: "taken"),
+        ])
+        _ = try await store.add([file("aa")], for: "uploaded, unanswered", as: .uploaded)
+        let lookup = lookup(in: store, cloudIds: ["both": "cloud:both", "local": nil, "taken": "cloud:taken"])
+
+        let statuses = try await lookup.statuses(of: ["both", "local", "taken", "unanswered", "uploaded, unanswered"].map(FakePhoto.init), settings: BackupSettings(off: []))
+
+        #expect(statuses == ["both": .uploaded, "local": .uploaded, "taken": .queued])
+        #expect(try await lookup.statuses(of: ["taken", "unanswered"].map(FakePhoto.init), settings: nil) == ["taken": nil])
+    }
+
+    @Test("PhotoKit isn't asked about a photo that's waiting in the queue")
+    func waitingAsksNothing() async throws {
+        let store = try BackupStore(folder: folder)
+        _ = try await store.add([file("aa")], for: "waiting")
+        let asked = Mutex<[String]>([])
+        let lookup = PhotoStatusLookup(store: store) { ids in
+            asked.withLock { $0 += ids }
+            return Dictionary(uniqueKeysWithValues: ids.map { ($0, nil) })
+        } availableTypes: { photo in
+            asked.withLock { $0.append(photo.localIdentifier) }
+            return [.photo]
+        }
+
+        let statuses = try await lookup.statuses(of: ["waiting", "new"].map(FakePhoto.init), settings: BackupSettings(off: []))
+
+        #expect(statuses == ["waiting": .queued, "new": .queued])
+        #expect(asked.withLock { $0 } == ["new", "new"])
+    }
+
+    private func status(
+        _ subtypes: PHAssetMediaSubtype = [], upload: Upload.State? = nil, stored types: [String]? = nil, storedAt: Date? = FakePhoto.modified,
+        files: Set<PHAssetResourceType> = [.photo], settings: BackupSettings? = BackupSettings(off: [])
+    ) -> PhotoStatus? {
+        let photo = LibraryPhoto(localId: "photo", mediaType: .image, mediaSubtypes: subtypes, takenAt: nil, modifiedAt: FakePhoto.modified)
+        let stored = types.map { stored(1, cloudId: nil, localId: "photo", files: $0, modifiedAt: storedAt) }
+        return PhotoStatus(of: photo, upload: upload, stored: stored, settings: settings, availableTypes: files)
+    }
+
+    private func stored(
+        _ id: Int, cloudId: String?, localId: String, files: [String] = ["photo"], modifiedAt: Date? = FakePhoto.modified
+    ) -> StoredAsset {
+        StoredAsset(id: id, cloudId: cloudId, localId: localId, modifiedAt: modifiedAt, files: files.map { .init(type: $0, sha256: "aa") })
+    }
+
+    private func file(_ sha256: String) -> Upload.File {
+        Upload.File(takenAt: nil, assetId: 7, type: "photo", sha256: sha256, size: 1, export: sha256)
+    }
+
+    private func lookup(in store: BackupStore, cloudIds: [String: String?] = [:]) -> PhotoStatusLookup {
+        PhotoStatusLookup(store: store, cloudIds: { ids in cloudIds.filter { ids.contains($0.key) } }, availableTypes: { _ in [.photo] })
+    }
+}
+
+final class FakePhoto: PHAsset, @unchecked Sendable {
+    static let modified = Date(timeIntervalSince1970: 1_796_600_400.1234)
+
+    private let localId: String
+
+    init(_ localId: String) { self.localId = localId }
+
+    override var localIdentifier: String { localId }
+    override var mediaType: PHAssetMediaType { .image }
+    override var mediaSubtypes: PHAssetMediaSubtype { [] }
+    override var creationDate: Date? { nil }
+    override var modificationDate: Date? { Self.modified }
+}
