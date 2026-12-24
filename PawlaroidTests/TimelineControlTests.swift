@@ -41,6 +41,7 @@ struct TimelineControlTests {
         #expect(test.control.accessibilityValue == value(0))
         for section in 1...last {
             test.control.accessibilityDecrement()
+            test.control.follow()
             try expect(section)
         }
         #expect(photos.sections[last].name == "No date")
@@ -61,6 +62,7 @@ struct TimelineControlTests {
         control.accessibilityDecrement()
         let photo = try #require(photos.indexPath(of: 1000))
         for _ in 0..<2 { grid.scroll(to: grid.view.contentOffset.y + (try #require(grid.place(of: photo))) - 300) }
+        control.follow()
         let shown = try #require(photos.sections.indices.last { grid.header($0)!.minY <= grid.view.contentOffset.y + 100 })
         #expect(shown > 5)
         #expect(control.accessibilityValue == value(shown))
@@ -79,18 +81,46 @@ struct TimelineControlTests {
         #expect(test.control.accessibilityValue == "Today, 3 photos")
     }
 
-    @Test("A change to the library keeps the section and counts its photos again")
-    func libraryChange() {
+    private func stepToEnd() {
         for _ in photos.sections { control.accessibilityDecrement() }
+        #expect(control.accessibilityValue == "No date, 2 photos")
+    }
+
+    @Test("After stepping to the end, scrolling away and back gives the section at the top")
+    func scrollAwayAndBack() {
+        stepToEnd()
+        let end = grid.view.contentOffset.y
+        for offset in [-100, end] {
+            grid.scroll(to: offset)
+            control.follow()
+        }
+        #expect(control.accessibilityValue == "Mar 2024, 33 photos")
+    }
+
+    @Test("A change to the library forgets the last step and counts the photos again")
+    func libraryChange() {
+        stepToEnd()
+        control.photos = photos
         #expect(control.accessibilityValue == "No date, 2 photos")
         let fewer = GridPhotos.made(1500)
         grid.view.reloadData(after: {
             grid.counts = fewer.sections.map(\.photos.count)
             control.photos = fewer
         }, newIndexPath: { _ in nil })
-        #expect(control.accessibilityValue == "No date, 2 photos")
+        #expect(control.accessibilityValue != "No date, 2 photos")
         grid.scroll(to: -100)
         #expect(control.accessibilityValue == "Today, 3 photos")
+    }
+
+    @Test("A double-tap finds the header of the section, at the start, in the middle and at the end")
+    func activate() throws {
+        #expect(control.accessibilityActivate())
+        for section in 1..<photos.sections.count {
+            control.accessibilityDecrement()
+            #expect(control.header(of: section) != nil)
+            #expect(control.accessibilityActivate())
+            #expect(control.accessibilityValue == value(section))
+        }
     }
 
     @Test("The control comes before the photos, takes no touches, and covers none of them")
@@ -98,7 +128,7 @@ struct TimelineControlTests {
         #expect(control.isAccessibilityElement)
         #expect(control.accessibilityLabel == "Library timeline")
         #expect(control.accessibilityTraits == .adjustable)
-        control.fitGrid()
+        control.follow()
         #expect(control.frame.maxX == 402)
         #expect(control.hitTest(CGPoint(x: 8, y: 200), with: nil) == nil)
         for photo in 0..<grid.across {
@@ -118,5 +148,6 @@ struct TimelineControlTests {
         #expect(!control.isAccessibilityElement)
         #expect(control.accessibilityValue == nil)
         control.accessibilityDecrement()
+        #expect(!control.accessibilityActivate())
     }
 }
