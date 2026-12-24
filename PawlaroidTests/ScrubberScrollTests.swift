@@ -47,6 +47,26 @@ struct ScrubberScrollTests {
         #expect(scroll.offset(at: 0) == -100)
     }
 
+    @Test("The section at a place is the one whose header is pinned there, even in the gap after its last photo")
+    func section() throws {
+        for photo in [3, 130, 399, 400, 1000] {
+            let place = photos.timeline.place(of: photo)
+            for place in [place, place + 0.0001, (place + photos.timeline.place(of: photo + 1)) / 2] {
+                for _ in 0..<2 { grid.scroll(to: scroll.offset(at: place)) }
+                let pinned = try #require(photos.sections.indices.last { (grid.header($0)?.minY ?? .infinity) <= grid.view.contentOffset.y + 101 })
+                #expect(scroll.section(at: place) == photos.sections[pinned])
+            }
+        }
+    }
+
+    @Test("Once the next header has pushed the pinned one half off, the place is in the next section")
+    func sectionBetweenHeaders() {
+        for section in photos.sections.dropFirst().prefix(5) {
+            let place = photos.timeline.place(of: section.photos.lowerBound)
+            #expect(scroll.section(at: place - 0.0000001) == section)
+        }
+    }
+
     @Test("A header is pinned once the first one reaches the top, and never with nothing to scroll", arguments: [0, 1, 9, 2000])
     func pinned(count: Int) {
         let photos = GridPhotos.made(count), grid = Grid(photos)

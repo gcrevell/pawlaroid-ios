@@ -50,7 +50,7 @@ final class Scrubber: UIControl {
         if held?.track != track { place = scroll.place }
         center = CGPoint(x: grid.bounds.width - grid.safeAreaInsets.right - 22, y: track.lowerBound + place * (track.upperBound - track.lowerBound))
         let shown: CGFloat = held != nil || scroll.isHeaderPinned ? 1 : 0
-        if held != nil { details.follow(center.y, on: track) }
+        if held != nil { details.follow(center.y, on: track, in: scroll.section(at: place)) }
         if alpha != shown { UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) { self.alpha = shown } }
     }
 
