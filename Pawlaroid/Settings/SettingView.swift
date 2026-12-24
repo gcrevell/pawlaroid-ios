@@ -19,7 +19,8 @@ struct SettingView: View {
         switch setting.type {
         case .boolean: SwitchSetting(setting: setting)
         case .dropdown: ChoiceSetting(setting: setting)
-        case .number, .photoPath: SettingValueRow(setting: setting)
+        case .number: NumberSetting(setting: setting)
+        case .photoPath: SettingValueRow(setting: setting)
         }
     }
 }
