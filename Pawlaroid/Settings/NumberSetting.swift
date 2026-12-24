@@ -43,6 +43,7 @@ struct NumberSetting: View {
                 Button { step(to: number)?() } label: { Color.clear.frame(width: 47, height: 32) }
                     .buttonStyle(.setting)
                     .accessibilityLabel("\(setting.name), \(name)")
+                    .accessibilityValue(setting.shownValue)
                     .accessibilityHint(model.lockedHint)
                     .disabled(number == nil)
             }
@@ -85,7 +86,7 @@ private struct NumberSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if !model.isReachable {
-                        LostServerCallout(message: "You can save this once this \(DeviceModel.defaultName) connects to it again.", announces: !model.saveProblems.isEmpty)
+                        LostServerCallout(message: "You can save this once this \(DeviceModel.defaultName) connects to it again.", announces: model.saveProblems.values.contains(where: \.isLostServer))
                     }
                     if let description = setting.description {
                         Text(description).font(.subheadline).foregroundStyle(Color.textSecondary).padding(.horizontal, 4)

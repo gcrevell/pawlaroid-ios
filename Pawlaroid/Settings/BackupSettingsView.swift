@@ -10,7 +10,7 @@ struct BackupSettingsView: View {
             VStack(spacing: 12) {
                 if model.settings != nil {
                     if !model.isReachable {
-                        LostServerCallout(message: "You can change these once this \(DeviceModel.defaultName) connects to it again.", announces: model.saveProblems.isEmpty)
+                        LostServerCallout(message: "You can change these once this \(DeviceModel.defaultName) connects to it again.", announces: !model.saveProblems.values.contains(where: \.isLostServer))
                     }
                     ForEach(model.sections, id: \.id) { card($0) }
                 } else if let problem = model.loadProblem {
