@@ -6,7 +6,7 @@ final class GridPhotos: Sendable {
     let id: UUID
     let sections: [PhotoSection]
     let timeline: Timeline
-    private let photos: [LibraryPhoto]
+    let photos: [LibraryPhoto]
     let assets: PHFetchResult<PHAsset>
 
     init(_ photos: [LibraryPhoto], assets: PHFetchResult<PHAsset>, after last: GridPhotos?, today: Date = .now) {
