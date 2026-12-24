@@ -89,6 +89,13 @@ struct BackupRulesTests {
         }
     }
 
+    @Test("Hidden photos and extra burst frames are left out until the settings are known")
+    func fetchOptionsWithoutSettings() {
+        let options = DevicePhotoLibrary.options(for: nil)
+        #expect(!options.includeHiddenAssets)
+        #expect(!options.includeAllBurstAssets)
+    }
+
     private func rules(off: [SettingKey] = [], edits: BackupSettings.Edits = .both) -> BackupRules {
         BackupRules(settings: settings(off: off, edits: edits))
     }

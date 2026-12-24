@@ -323,6 +323,33 @@ struct SettingsModelTests {
         #expect(model.isReachable)
     }
 
+    @Test("A load during a change's pause doesn't undo it, and it's still sent")
+    func loadDuringPause() async {
+        let model = SettingsModel(api: api, pause: .milliseconds(100))
+        await model.load()
+        model.changeAfterPause(.fullSyncDays, to: .number(8))
+        await model.load()
+        #expect(model.settings?.fullSyncDays == 8)
+        await api.answerSave()
+        #expect(api.saves == [.init(key: .fullSyncDays, value: .number(8))])
+    }
+
+    @Test("A load while a change is being saved doesn't undo it, and one after a failed save keeps the reason")
+    func loadDuringSave() async {
+        await model.load()
+        let save = model.change(.videos, to: .bool(false))
+        while api.saves.isEmpty { await Task.yield() }
+        api.stored.set(.fullSyncDays, to: .number(30))
+        await model.load()
+        #expect(model.settings?.fullSyncDays == 30)
+        #expect(model.settings?.videos == false)
+        await api.answerSave(failing: refusal)
+        await save.value
+        await model.load()
+        #expect(model.settings?.videos == true)
+        #expect(model.saveProblems == [.videos: refusal])
+    }
+
     @Test("An admin sees Files, and someone else doesn't but still has its values", arguments: [true, false])
     func filesIsForAdmins(isAdmin: Bool) async {
         api.isAdmin = isAdmin

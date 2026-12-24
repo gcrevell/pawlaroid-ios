@@ -1,11 +1,10 @@
-import PhotosUI
 import SatelliteNebula
 import SwiftUI
 
 struct PhotoAccessCard: View {
     let problem: PhotoAccess.Problem
+    let chooseMore: () -> Void
     @Environment(\.openURL) private var openURL
-    @State private var pickerPresenter = UIViewController()
 
     var body: some View {
         Card(problem.title, systemImage: systemImage, tint: tint) {
@@ -20,13 +19,11 @@ struct PhotoAccessCard: View {
                 }
             }
         }
-        .background(PickerPresenter(controller: pickerPresenter))
     }
 
     @ViewBuilder private var buttons: some View {
         if problem == .limited {
-            Button("Choose more") { PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: pickerPresenter) }
-                .buttonStyle(.grayCapsule)
+            Button("Choose more", action: chooseMore).buttonStyle(.grayCapsule)
         }
         Button("Open Settings") {
             if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
@@ -47,18 +44,11 @@ struct PhotoAccessCard: View {
     }
 }
 
-private struct PickerPresenter: UIViewControllerRepresentable {
-    let controller: UIViewController
-
-    func makeUIViewController(context: Context) -> UIViewController { controller }
-    func updateUIViewController(_ controller: UIViewController, context: Context) {}
-}
-
 #Preview {
     VStack(spacing: 12) {
-        PhotoAccessCard(problem: .limited)
-        PhotoAccessCard(problem: .off)
-        PhotoAccessCard(problem: .restricted)
+        PhotoAccessCard(problem: .limited) {}
+        PhotoAccessCard(problem: .off) {}
+        PhotoAccessCard(problem: .restricted) {}
     }
     .padding(16)
     .frame(maxHeight: .infinity, alignment: .top)
