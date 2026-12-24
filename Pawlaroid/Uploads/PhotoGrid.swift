@@ -109,7 +109,10 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         }
     }
 
-    override func scrollViewDidScroll(_ scrollView: UIScrollView) { scrubber.follow() }
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        scrubber.follow()
+        timelineControl.follow()
+    }
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
@@ -119,7 +122,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         scrubber.follow()
-        timelineControl.fitGrid()
+        timelineControl.follow()
         guard currentThumbnailSize != thumbnailSize else { return }
         thumbnailSize = currentThumbnailSize
         images.stopCachingImagesForAllAssets()
