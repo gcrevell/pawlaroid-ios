@@ -34,6 +34,7 @@ private struct PhotoPathSheet: View {
     @State private var editor: PhotoPathEditor
     @State private var save: Task<Void, Never>?
     @State private var refusal: APIError?
+    @State private var shownProblem: String?
     @FocusState private var isFocused: Bool
 
     init(setting: Setting) {
@@ -53,14 +54,14 @@ private struct PhotoPathSheet: View {
                         Text(description).font(.subheadline).foregroundStyle(Color.textSecondary).padding(.horizontal, 4)
                     }
                     field
-                    if let problem {
-                        Label(problem, systemImage: "exclamationmark.circle")
+                    if let shownProblem {
+                        Label(shownProblem, systemImage: "exclamationmark.circle")
                             .font(.footnote).foregroundStyle(Color.stateError).padding(.horizontal, 4)
                     }
                     if let refusal { Callout(.error, title: "Couldn't save \(setting.name)", message: refusal.message) }
                     variables
                     example
-                    if problem == nil, let warning = path.warning { Callout(.warning, message: warning, announces: false) }
+                    if shownProblem == nil, let warning = path.warning { Callout(.warning, message: warning, announces: false) }
                     Text("A new path applies to new photos only. Photos already on the server aren't moved.")
                         .font(.footnote).foregroundStyle(Color.textMuted).padding(.horizontal, 4)
                 }
@@ -76,15 +77,19 @@ private struct PhotoPathSheet: View {
         }
         .interactiveDismissDisabled(save != nil)
         .onAppear { isFocused = true }
-        .onChange(of: path) { refusal = nil }
-        .onChange(of: problem) {
-            if let problem { AccessibilityNotification.Announcement(problem).post() }
+        .onChange(of: path) {
+            refusal = nil
+            if shownProblem != problem { shownProblem = nil }
+        }
+        .task(id: path) { await showProblemAfterPause() }
+        .onChange(of: shownProblem) {
+            if let shownProblem { AccessibilityNotification.Announcement(shownProblem).post() }
         }
         .task(id: save) { await finishSaving() }
     }
 
     private var field: some View {
-        FormField(setting.name, isFocused: $isFocused, hasError: problem != nil) {
+        FormField(setting.name, isFocused: $isFocused, hasError: shownProblem != nil) {
             PhotoPathField(editor: editor)
         }
     }
@@ -129,13 +134,22 @@ private struct PhotoPathSheet: View {
         }
         ToolbarItem(placement: .confirmationAction) {
             if save == nil {
-                Button("Save", systemImage: "checkmark", role: .confirm) { save = model.change(setting.key, to: .text(path.text)) }
-                    .tint(.accentPrimaryDeep)
-                    .disabled(!isChanged || problem != nil)
+                Button("Save", systemImage: "checkmark", role: .confirm) {
+                    refusal = nil
+                    save = model.change(setting.key, to: .text(path.text))
+                }
+                .tint(.accentPrimaryDeep)
+                .disabled(!isChanged || problem != nil)
             } else {
                 ProgressView().accessibilityLabel("Saving")
             }
         }
+    }
+
+    // A path is wrong for a moment after every / and { typed, so the problem waits for a pause.
+    private func showProblemAfterPause() async {
+        guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+        shownProblem = problem
     }
 
     private func finishSaving() async {
