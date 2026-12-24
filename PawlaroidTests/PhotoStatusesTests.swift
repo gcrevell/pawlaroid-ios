@@ -13,6 +13,8 @@ final class PhotoStatusesTests {
     private let unanswered = Mutex<Set<String>>([])
     private let beach = PhotoCell(), dog = PhotoCell()
     private var following: Task<Void, Never>?
+    private var photos = GridPhotos.made(1200)
+    private var uploadedMonths: [Int] = []
 
     init() throws {
         store = try BackupStore(folder: folder)
@@ -177,14 +179,79 @@ final class PhotoStatusesTests {
         try await until { self.beach.accessibilityValue == "uploaded" }
     }
 
+    @Test("The timeline shows what the local IDs tell before PhotoKit finds the cloud IDs, and more after each chunk", .timeLimit(.minutes(1)))
+    func timeline() async throws {
+        let answer = DispatchSemaphore(value: 0)
+        try await followStored { answer.wait() }
+        let following = Task { await followTimeline() }
+        try await until { self.asked.withLock { $0.count } == 1 }
+        #expect(uploadedMonths == [1])
+
+        answer.signal()
+        try await until { self.asked.withLock { $0.count } == 2 }
+        #expect(uploadedMonths == [1, 2])
+
+        photos = .made(1300)
+        for _ in 0..<2 { answer.signal() }
+        await following.value
+        #expect(uploadedMonths == [1, 2, 3, 3])
+        #expect(asked.withLock { $0.flatMap(\.self) } == (1..<1300).map(String.init))
+
+        await followTimeline()
+        #expect(uploadedMonths == [1, 2, 3, 3, 3])
+        #expect(asked.withLock { $0.count } == 3)
+    }
+
+    @Test("Canceling the timeline stops it after the chunk it's on, and leaves what was shown", .timeLimit(.minutes(1)))
+    func cancelTimeline() async throws {
+        let answer = DispatchSemaphore(value: 0)
+        try await followStored { answer.wait() }
+        let following = Task { await followTimeline() }
+        try await until { self.asked.withLock { $0.count } == 1 }
+
+        following.cancel()
+        answer.signal()
+        await following.value
+        #expect(uploadedMonths == [1])
+        #expect(asked.withLock { $0.count } == 1)
+    }
+
+    @Test("A photo PhotoKit gave no cloud ID for is asked for again the next time", .timeLimit(.minutes(1)))
+    func noCloudId() async throws {
+        unanswered.withLock { $0 = ["150"] }
+        try await followStored()
+        await followTimeline()
+        #expect(uploadedMonths.last == 2)
+
+        unanswered.withLock { $0 = [] }
+        await followTimeline()
+        #expect(uploadedMonths.last == 3)
+        #expect(asked.withLock { $0.last } == ["150"])
+    }
+
+    /// One photo is on the server by its local ID, and one in each of the first two chunks only by its cloud ID.
+    private func followStored(whileLookingUp wait: @escaping @Sendable () -> Void = {}) async throws {
+        try await store.update([(1, "0"), (2, "another device's 150"), (3, "another device's 600")].map { id, localId in
+            StoredAsset(id: id, cloudId: "cloud:\(localId.split(separator: " ").last!)", localId: localId, modifiedAt: nil, files: [.init(type: "photo", sha256: "aa")])
+        })
+        _ = try await store.add([file], for: "beach", as: .failed)
+        statuses.cells = { [beach] in [beach] }
+        follow(whileLookingUp: wait, cloudId: { "cloud:\($0)" })
+        try await until { self.beach.status == .failed }
+    }
+
+    private func followTimeline() async {
+        await statuses.followTimeline(of: { photos }) { uploadedMonths.append($0.months.count { $0.uploaded > 0 }) }
+    }
+
     private let file = Upload.File(takenAt: nil, assetId: 7, type: "photo", sha256: "aa", size: 1000, export: "export")
 
-    private func follow(whileLookingUp wait: @escaping @Sendable () -> Void = {}) {
+    private func follow(whileLookingUp wait: @escaping @Sendable () -> Void = {}, cloudId: @escaping @Sendable (String) -> String? = { _ in nil }) {
         let lookup = PhotoStatusLookup(store: store) { [weak self] ids in
             self?.asked.withLock { $0.append(ids) }
             wait()
             let unanswered = self?.unanswered.withLock { $0 } ?? []
-            return Dictionary(uniqueKeysWithValues: ids.filter { !unanswered.contains($0) }.map { ($0, nil) })
+            return Dictionary(uniqueKeysWithValues: ids.filter { !unanswered.contains($0) }.map { ($0, cloudId($0)) })
         } availableTypes: { _ in [.photo] }
         following = Task { [statuses, progress] in await statuses.follow(lookup, settings: BackupSettings(off: []), progress: progress) }
     }

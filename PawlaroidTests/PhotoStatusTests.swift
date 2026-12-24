@@ -198,6 +198,61 @@ final class PhotoStatusTests {
         progress.percent(of: try #require(try await store.uploads(localIds: ["live"])["live"]))
     }
 
+    @Test("In the timeline, a photo is uploaded once the server has a file of it and the queue has none left")
+    func timeline() async throws {
+        let store = try BackupStore(folder: folder)
+        try await store.update([
+            stored(1, cloudId: "cloud:here", localId: "here"),
+            stored(2, cloudId: "cloud:moved", localId: "another device's"),
+            stored(3, cloudId: nil, localId: "empty", files: []),
+            stored(4, cloudId: nil, localId: "half"),
+        ])
+        _ = try await store.add([file("aa")], for: "half")
+        _ = try await store.add([file("aa")], for: "done", as: .uploaded)
+        _ = try await store.add([file("aa")], for: "failed", as: .failed)
+        let localIds = ["here", "moved", "empty", "half", "done", "failed", "new"]
+
+        let first = try await uploadedMonths(localIds, in: store)
+        #expect(first.uploaded == [1, 0, 0, 0, 1, 0, 0])
+        #expect(first.unknown == ["moved", "empty", "new"])
+
+        let second = try await uploadedMonths(localIds, in: store, knownCloudIds: ["moved": "cloud:moved", "empty": nil, "new": "cloud:new"])
+        #expect(second.uploaded == [1, 1, 0, 0, 1, 0, 0])
+        #expect(second.unknown.isEmpty)
+    }
+
+    @Test("The timeline doesn't ask for cloud IDs, which is slow, when every photo on the server is found by its local ID")
+    func timelineCloudIds() async throws {
+        let store = try BackupStore(folder: folder)
+        try await store.update([stored(1, cloudId: "cloud:here", localId: "here"), stored(2, cloudId: nil, localId: "deleted")])
+
+        #expect(try await uploadedMonths(["here", "new"], in: store) == ([1, 0], []))
+    }
+
+    @Test("In the timeline, a photo the settings skip has no bar unless it's uploaded or in the queue")
+    func skippedInTimeline() async throws {
+        let store = try BackupStore(folder: folder)
+        try await store.update([stored(1, cloudId: nil, localId: "stored")])
+        _ = try await store.add([file("aa")], for: "queued")
+        let settings = BackupSettings(off: [.screenshots])
+
+        #expect(try await uploadedMonths(["stored", "queued", "skipped"], in: store, settings: settings).uploaded == [1, 0])
+        #expect(try await uploadedMonths(["stored", "queued", "skipped"], in: store, settings: nil).uploaded == [1, 0, 0])
+    }
+
+    /// Each photo is a screenshot from a month of its own.
+    private func uploadedMonths(
+        _ localIds: [String], in store: BackupStore, settings: BackupSettings? = BackupSettings(off: []), knownCloudIds: [String: String?] = [:]
+    ) async throws -> (uploaded: [Double], unknown: [String]) {
+        let photos = localIds.enumerated().map { index, localId in
+            LibraryPhoto(
+                localId: localId, mediaType: .image, mediaSubtypes: .photoScreenshot,
+                takenAt: FakePhoto.modified - Double(index) * 40 * 86_400, modifiedAt: nil)
+        }
+        let (timeline, unknown) = try await lookup(in: store).timeline(of: photos, settings: settings, knownCloudIds: knownCloudIds)
+        return (timeline.months.map(\.uploaded), unknown)
+    }
+
     private func status(
         _ subtypes: PHAssetMediaSubtype = [], upload: Upload.State? = nil, stored types: [String]? = nil, storedAt: Date? = FakePhoto.modified,
         files: Set<PHAssetResourceType> = [.photo], settings: BackupSettings? = BackupSettings(off: [])
