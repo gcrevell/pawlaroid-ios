@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Pawlaroid in Debug, installs it on an iPhone paired with this Mac, over the local network or a cable, and opens it.
+# Builds Pawlaroid in Debug as Pawlaroid Dev, with its own icon, installs it on an iPhone paired with this Mac, over the local network or a cable, and opens it.
 # Usage: [PAWLAROID_DEVICE=<device name or UDID>] [DEVELOPMENT_TEAM=<team ID>] [BUNDLE_ID=<bundle ID>] scripts/run-on-phone
 set -euo pipefail
 
@@ -28,7 +28,7 @@ fi
 udid="$(cut -f1 <<<"$phones")"
 name="$(cut -f2 <<<"$phones")"
 
-echo "Building Pawlaroid for $name"
+echo "Building Pawlaroid Dev for $name"
 xcodebuild build \
   -project Pawlaroid.xcodeproj \
   -scheme Pawlaroid \
@@ -37,6 +37,8 @@ xcodebuild build \
   -derivedDataPath build/DerivedData \
   -allowProvisioningUpdates \
   -quiet \
+  INFOPLIST_KEY_CFBundleDisplayName="Pawlaroid Dev" \
+  ASSETCATALOG_COMPILER_APPICON_NAME=AppIconDev \
   "${signing_settings[@]}"
 
 app=build/DerivedData/Build/Products/Debug-iphoneos/Pawlaroid.app
@@ -45,5 +47,5 @@ bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.p
 echo "Installing on $name"
 xcrun devicectl device install app --quiet --device "$udid" "$app"
 
-echo "Opening Pawlaroid on $name"
+echo "Opening Pawlaroid Dev on $name"
 xcrun devicectl device process launch --quiet --device "$udid" --terminate-existing "$bundle_id"

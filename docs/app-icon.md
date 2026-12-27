@@ -13,3 +13,16 @@ A purple paw print in the center frame of a vertical film strip, with an upload 
   --screenshot="$PWD/Pawlaroid/Assets.xcassets/AppIcon.appiconset/AppIcon.png" \
   "file://$PWD/docs/app-icon.svg"
 ```
+
+## Dev icon
+
+`scripts/run-on-phone` builds with `AppIconDev`, the same icon in orange: `#FF580C`, `accent.secondary` in the theme, which it uses for debug states. Render it from the same source:
+
+```sh
+mkdir -p build
+sed 's/#AE50FE/#FF580C/g' docs/app-icon.svg > build/app-icon-dev.svg
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless \
+  --hide-scrollbars --window-size=1024,1024 \
+  --screenshot="$PWD/Pawlaroid/Assets.xcassets/AppIconDev.appiconset/AppIconDev.png" \
+  "file://$PWD/build/app-icon-dev.svg"
+```
