@@ -17,7 +17,7 @@ The iPhone and iPad app for [Pawlaroid](https://github.com/gcrevell/pawlaroid-se
 3. Connect your iPhone with a cable, or pair it over Wi-Fi in **Window › Devices and Simulators**, and select it as the run destination.
 4. Press **⌘R**. The first time, iOS asks you to turn on **Developer Mode** (Settings › Privacy & Security › Developer Mode) and restart.
 
-Once your iPhone is paired, you can build, install and open the app from the command line, over Wi-Fi or a cable:
+Once your iPhone is paired, you can build, install and open the app over Wi-Fi or a cable, with the **Run on iPhone** action in [T3 Code](https://t3.codes) or from the command line:
 
 ```sh
 scripts/run-on-phone
