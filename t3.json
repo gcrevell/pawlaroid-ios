@@ -2,6 +2,11 @@
   "$schema": "https://t3.codes/schema/t3.json",
   "scripts": [
     {
+      "name": "Run on iPhone",
+      "command": "scripts/run-on-phone",
+      "icon": "play"
+    },
+    {
       "name": "TestFlight",
       "command": "scripts/testflight",
       "icon": "build"
