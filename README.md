@@ -25,6 +25,8 @@ scripts/run-on-phone
 
 It finds the paired iPhone that's in reach, and the team signed in to Xcode. If it finds more than one of either, set `PAWLAROID_DEVICE` to the phone's name or UDID, or `DEVELOPMENT_TEAM` to your team ID. Set `BUNDLE_ID` to use a bundle ID other than `com.pawlaroid.Pawlaroid`. The phone has to be unlocked for the app to open.
 
+The app it installs is called **Pawlaroid Dev** and has an orange icon, so you can tell it from a TestFlight build. The two are separate apps only if their bundle IDs differ. With the same one, each replaces the other.
+
 ## Ship to TestFlight
 
 Needs a paid Apple Developer Program membership. Once, in [App Store Connect](https://appstoreconnect.apple.com/apps), create the app: **+ › New App**, platform iOS, name **Pawlaroid**, your bundle ID, and any SKU (e.g. `pawlaroid`). If the bundle ID isn't in the list, register it under [Identifiers](https://developer.apple.com/account/resources/identifiers/list) first. Then, for each build:
