@@ -70,7 +70,9 @@ actor UploadSession {
         }
     }
 
+    /// Throws in a canceled task, so that a backup canceled along with a stop can't undo the stop.
     func resume() async throws {
+        try Task.checkCancellation()
         isStopped = false
         try await start()
     }

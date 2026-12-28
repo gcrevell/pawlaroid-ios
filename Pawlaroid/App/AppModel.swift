@@ -165,17 +165,19 @@ final class AppModel {
     private(set) var signInProblem: APIError?
 
     let sessionStore: any SessionStore
+    let backup: Backup?
     private let makeClient: @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI
     private let installID: @Sendable () throws -> String
     private let readPairLink: @Sendable (Data) async throws(PairLink.Refusal) -> PairLink?
 
     init(
-        sessionStore: any SessionStore,
+        sessionStore: any SessionStore, backup: Backup? = nil,
         makeClient: @escaping @Sendable (_ origin: URL, _ token: String?) -> any ServerAPI = { APIClient(origin: $0, token: $1) },
         installID: @escaping @Sendable () throws -> String = { try InstallID().read() },
         readPairLink: @escaping @Sendable (Data) async throws(PairLink.Refusal) -> PairLink? = { try await QRCodeReader().pairLink(in: $0) }
     ) {
         self.sessionStore = sessionStore
+        self.backup = backup
         self.makeClient = makeClient
         self.installID = installID
         self.readPairLink = readPairLink
@@ -466,7 +468,12 @@ final class AppModel {
         URL(string: server.address.origin).map { makeClient($0, answer.token) }
     }
 
+    func startBackup() {
+        if case .signedIn(let session) = phase { backup?.start(for: session) }
+    }
+
     private func endSession(_ session: SavedSession) {
+        backup?.stop()
         try? sessionStore.delete()
         checkedServer = nil
         connection = nil
