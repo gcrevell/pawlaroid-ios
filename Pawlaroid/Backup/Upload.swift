@@ -24,4 +24,6 @@ struct Upload: Equatable, Sendable {
     let file: File
     let state: State
     let tries: Int
+    /// How often an answer has made it wait for its next try. Stopping the uploads adds a try but no wait.
+    var waits = 0
 }
