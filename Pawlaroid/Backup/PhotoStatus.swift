@@ -19,7 +19,8 @@ enum PhotoStatus: CaseIterable, Sendable {
             let files = rules.storedTypes(from: availableTypes())
             // A photo the settings skip isn't backed up again, so its date can move on.
             let isSkipped = rules.settingSkipping(photo) != nil
-            if let stored, isSkipped || stored.isCurrent(for: photo.modifiedAt), !files.isEmpty, files.isSubset(of: stored.files.map(\.type)) {
+            if let stored, isSkipped || stored.isCurrent(for: photo.modifiedAt), !files.isEmpty,
+               files.isSubset(of: stored.fileTypes(for: photo.modifiedAt)) {
                 self = .uploaded
             } else if settings == nil {
                 return nil

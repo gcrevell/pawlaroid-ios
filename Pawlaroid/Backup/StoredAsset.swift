@@ -4,6 +4,8 @@ struct StoredAsset: Codable, Equatable, Sendable {
     struct File: Codable, Equatable, Sendable {
         let type: String
         let sha256: String
+        /// Whether the photo's newest description lists the file. Older servers don't say.
+        var isNewest: Bool?
     }
 
     let id: Int
@@ -18,6 +20,17 @@ extension StoredAsset {
     func isCurrent(for modifiedAt: Date?) -> Bool {
         guard let stored = self.modifiedAt, let modifiedAt else { return self.modifiedAt == modifiedAt }
         return modifiedAt.timeIntervalSince(stored) < 0.001
+    }
+
+    func isNewer(than modifiedAt: Date?) -> Bool {
+        guard let stored = self.modifiedAt, let modifiedAt else { return false }
+        return stored.timeIntervalSince(modifiedAt) >= 0.001
+    }
+
+    /// Leaves out files from before the newest edit, unless this device doesn't have that edit yet. Describing its older copy
+    /// wouldn't make those files the newest, so it would be described again at every backup.
+    func fileTypes(for modifiedAt: Date?) -> [String] {
+        files.filter { $0.isNewest != false || isNewer(than: modifiedAt) }.map(\.type)
     }
 }
 

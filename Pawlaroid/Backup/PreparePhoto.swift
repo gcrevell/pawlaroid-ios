@@ -63,7 +63,7 @@ struct PreparePhoto: Sendable {
             for: localId,
             indexing: StoredAsset(
                 id: declared.id, cloudId: cloudId, localId: localId, modifiedAt: photo.modifiedAt,
-                files: photo.files.filter { !isMissing($0) }.map { .init(type: $0.type.rawValue, sha256: $0.sha256) }
+                files: photo.files.filter { !isMissing($0) }.map { .init(type: $0.type.rawValue, sha256: $0.sha256, isNewest: true) }
             )
         )
         unneeded = unneeded.subtracting(missing.map(\.export)).union(replaced)

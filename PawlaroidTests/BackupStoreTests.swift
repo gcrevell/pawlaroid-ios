@@ -98,6 +98,53 @@ final class BackupStoreTests {
         #expect(try await everything(in: BackupStore(folder: folder)) == [inICloud, onlyHere])
     }
 
+    @Test("The index keeps whether a file is in the newest description, and files saved before it did still load")
+    func isNewestKept() async throws {
+        let asset = asset(files: [.init(type: "photo", sha256: "aa", isNewest: true), .init(type: "fullSizePhoto", sha256: "bb", isNewest: false)])
+        try await BackupStore(folder: folder).update([asset])
+        try SQLiteDatabase(file: databaseFile).run(
+            #"INSERT INTO stored_assets VALUES (2, NULL, 'B/L0/001', NULL, '[{"type":"photo","sha256":"cc"}]')"#)
+
+        let files = try await everything(in: BackupStore(folder: folder)).map(\.files)
+
+        #expect(files == [asset.files, [.init(type: "photo", sha256: "cc")]])
+    }
+
+    @Test("An uploaded file is the newest only if the photo's newest description lists it")
+    func newestOnceUploaded() async throws {
+        let store = try BackupStore(folder: folder)
+        _ = try await store.add([file("photo", at: edited), file("fullSizePhoto", at: edited)], for: "A/L0/001", indexing: asset(at: edited))
+        // The first edit is still waiting when the second one is described.
+        _ = try await store.add([file("photo", at: edited + 60)], for: "A/L0/001", indexing: asset(at: edited + 60))
+
+        for upload in try await store.nextUploads(limit: 2) { try await store.markStored(upload) }
+
+        #expect(try await everything(in: store).first?.files == [
+            .init(type: "photo", sha256: "photo", isNewest: true), .init(type: "fullSizePhoto", sha256: "fullSizePhoto", isNewest: false),
+        ])
+    }
+
+    @Test("A description the server refused doesn't change a waiting file's date")
+    func refusedDescription() async throws {
+        let store = try BackupStore(folder: folder)
+        _ = try await store.add([file("photo", at: edited)], for: "A/L0/001", indexing: asset(at: edited))
+
+        _ = try await store.add([file("photo", at: edited + 60, assetId: nil)], for: "A/L0/001", as: .failed)
+
+        #expect(try await store.nextUploads(limit: 1).map(\.file.modifiedAt) == [edited])
+    }
+
+    @Test("A file the index already has isn't added twice, whatever it says of the newest description", arguments: [true, false, nil])
+    func alreadyIndexed(isNewest: Bool?) async throws {
+        let store = try BackupStore(folder: folder)
+        let asset = asset(at: edited, files: [.init(type: "photo", sha256: "photo", isNewest: isNewest)])
+        _ = try await store.add([file("photo", at: edited)], for: "A/L0/001", indexing: asset)
+
+        try await store.markStored(try #require(try await store.nextUploads(limit: 1).first))
+
+        #expect(try await everything(in: store) == [asset])
+    }
+
     @Test("Its folder, and so its file, is left out of the phone's backup")
     func leftOutOfBackups() throws {
         _ = try BackupStore(folder: folder)
@@ -145,6 +192,17 @@ final class BackupStoreTests {
         try await store.replaceAll(with: library, at: .now)
 
         #expect(try await store.assets(cloudIds: library.compactMap(\.cloudId), localIds: library.map(\.localId)) == library)
+    }
+
+    private let edited = Date(timeIntervalSince1970: 1_796_600_400.1234)
+
+    /// The server keeps milliseconds.
+    private func asset(at modifiedAt: Date? = nil, files: [StoredAsset.File] = []) -> StoredAsset {
+        StoredAsset(id: 1, cloudId: nil, localId: "A/L0/001", modifiedAt: modifiedAt.map { $0 - 0.0004 }, files: files)
+    }
+
+    private func file(_ type: String, at modifiedAt: Date, assetId: Int? = 1) -> Upload.File {
+        Upload.File(takenAt: nil, modifiedAt: modifiedAt, assetId: assetId, type: type, sha256: type, size: 1, export: UUID().uuidString)
     }
 
     private var databaseFile: URL { folder.appending(path: "backup.sqlite") }

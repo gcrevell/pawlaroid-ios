@@ -33,14 +33,14 @@ struct ChangeFinder: Sendable {
                     $0.file.size > rules.settings.maxFileSizeBytes && $0.file.modifiedAt == photo.modifiedAt && files.contains($0.file.type)
                 }
                 if isStillTooLarge { return false }
-                // The server gives an edit it's still missing the same type and date as the last one, so only the phone knows about it.
+                // Without `isNewest`, an edit the server is still missing looks the same as the last one, so only the phone knows about it.
                 if cutOff.contains(photo.localId) || !failed.isEmpty { return true }
                 guard !files.isEmpty else { return false }
                 guard let asset = stored[photo.localId, photo.cloudId], asset.isCurrent(for: photo.modifiedAt) else { return true }
                 // Without its new cloud ID, another device wouldn't find it and would upload it again.
                 if asset.cloudId != photo.cloudId { return true }
                 let waiting = uploads.filter { $0.state != .uploaded }
-                return !files.isSubset(of: asset.files.map(\.type) + waiting.map(\.file.type))
+                return !files.isSubset(of: asset.fileTypes(for: photo.modifiedAt) + waiting.map(\.file.type))
             }
         }
 

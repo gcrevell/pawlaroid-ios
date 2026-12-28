@@ -42,6 +42,16 @@ struct AssetAPITests {
         #expect(try sentJSON(stub) == [["cloudIds": ["cloud:1"], "localIds": ["B/L0/001"]]])
     }
 
+    @Test("A stored file says whether it's in the photo's newest description, unless the server is older", arguments: [
+        (#","isNewest":true"#, true), (#","isNewest":false"#, false), ("", nil),
+    ] as [(String, Bool?)])
+    func lookupReadsIsNewest(field: String, expected: Bool?) async throws {
+        let stub = StubServer(status: 200, body: """
+        {"assets":[{"cloudId":null,"localId":"L","id":1,"modifiedAt":null,"files":[{"type":"photo","sha256":"aa"\(field)}]}]}
+        """)
+        #expect(try await stub.client().lookup(cloudIds: [], localIds: ["L"]).first?.files == [.init(type: "photo", sha256: "aa", isNewest: expected)])
+    }
+
     @Test("501 IDs go out as two requests with every ID once, and the answers are joined", arguments: [0, 1, 300, 500, 501])
     func lookupInBatches(cloudCount: Int) async throws {
         func answer(_ id: Int) -> String { #"{"assets":[{"cloudId":null,"localId":"L","id":\#(id),"modifiedAt":null,"files":[]}]}"# }
