@@ -5,6 +5,7 @@ final class GridPhotos: Sendable {
     /// Stays the same for as long as the photos and their sections do.
     let id: UUID
     let sections: [PhotoSection]
+    let timeline: Timeline
     private let photos: [LibraryPhoto]
     let assets: PHFetchResult<PHAsset>
 
@@ -12,6 +13,7 @@ final class GridPhotos: Sendable {
         let sections = PhotoSections.group(photos.map(\.takenAt), today: today, calendar: .current)
         id = last.flatMap { $0.photos == photos && $0.sections == sections ? $0.id : nil } ?? UUID()
         self.sections = sections
+        timeline = Timeline(photos.map { Timeline.Photo(date: $0.takenAt, status: .waiting) }, calendar: .current)
         self.photos = photos
         self.assets = assets
     }
@@ -33,14 +35,17 @@ final class GridPhotos: Sendable {
         return GridPhotos(Array(photos), assets: photos.assets, after: last)
     }
 
+    var count: Int { photos.count }
+
     func asset(at indexPath: IndexPath) -> PHAsset? {
         guard sections.indices.contains(indexPath.section) else { return nil }
         let photos = sections[indexPath.section].photos
         return indexPath.item < photos.count ? assets[photos.lowerBound + indexPath.item] : nil
     }
 
-    func indexPath(of asset: PHAsset) -> IndexPath? {
-        let photo = assets.index(of: asset)
+    func indexPath(of asset: PHAsset) -> IndexPath? { indexPath(of: assets.index(of: asset)) }
+
+    func indexPath(of photo: Int) -> IndexPath? {
         guard let section = sections.firstIndex(where: { $0.photos.contains(photo) }) else { return nil }
         return IndexPath(item: photo - sections[section].photos.lowerBound, section: section)
     }
