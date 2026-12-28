@@ -9,6 +9,11 @@ struct UploadsView: View {
         let today: Date
     }
 
+    private struct PhotosToCount: Equatable {
+        let photos: UUID?
+        let settings: BackupSettings?
+    }
+
     let session: SavedSession
     let photoAccess: PhotoAccess
     @Environment(AppModel.self) private var model
@@ -19,6 +24,7 @@ struct UploadsView: View {
     @State private var pickerPresenter = UIViewController()
     @State private var photos: GridPhotos?
     @State private var statuses = PhotoStatuses()
+    @State private var shownStatus = ShownStatus()
     @State private var today = Calendar.current.startOfDay(for: .now)
 
     var body: some View {
@@ -30,6 +36,11 @@ struct UploadsView: View {
                         if photos.sections.isEmpty {
                             ContentUnavailableView(
                                 "Nothing to back up yet", systemImage: "photo.on.rectangle.angled", description: Text("Your photos and videos will show up here."))
+                        } else {
+                            StatusCard(shown: shownStatus, backup: model.backup, tryAgain: model.startBackup)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 8)
+                                .readableColumn()
                         }
                     }
                 }
@@ -39,6 +50,7 @@ struct UploadsView: View {
             }
         }
         .background(PickerPresenter(controller: pickerPresenter))
+        .background(StatusAnnouncer(shown: shownStatus, backup: model.backup))
         .background(Color.surfacePage)
         .navigationTitle("Uploads")
         .toolbarTitleDisplayMode(.inlineLarge)
@@ -63,6 +75,10 @@ struct UploadsView: View {
         }
         .task(id: settings?.settings) {
             if let store, let progress { await statuses.follow(PhotoStatusLookup(store: store), settings: settings?.settings, progress: progress) }
+        }
+        .task(id: PhotosToCount(photos: photos?.id, settings: settings?.settings)) {
+            guard let store, let photos else { return shownStatus.status = nil }
+            await BackupStatus.follow(photos.photos, settings: settings?.settings, store: store) { if !Task.isCancelled { shownStatus.status = $0 } }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             today = Calendar.current.startOfDay(for: .now)

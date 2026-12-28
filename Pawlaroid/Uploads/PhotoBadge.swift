@@ -99,7 +99,7 @@ extension PhotoStatus {
     }
 
     /// Nil while uploading, which has a ring instead.
-    fileprivate var symbol: String? {
+    var symbol: String? {
         switch self {
         case .queued: "clock"
         case .uploading: nil
@@ -109,7 +109,7 @@ extension PhotoStatus {
         }
     }
 
-    fileprivate var color: Color {
+    var color: Color {
         switch self {
         case .queued: Color(light: 0x262432, dark: 0x262432, lightOpacity: 0.94, darkOpacity: 0.94)
         case .uploading: .accentPrimaryDeep
