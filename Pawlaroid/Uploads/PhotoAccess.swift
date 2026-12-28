@@ -37,6 +37,8 @@ final class PhotoAccess {
         status = readStatus()
     }
 
+    var canSeePhotos: Bool { status == .authorized || status == .limited }
+
     var problem: Problem? {
         switch status {
         case .limited: .limited
