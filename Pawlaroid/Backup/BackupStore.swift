@@ -48,7 +48,10 @@ actor BackupStore {
         """,
         "CREATE TABLE described_photos (local_id TEXT PRIMARY KEY) STRICT",
         "ALTER TABLE uploads ADD COLUMN modified_at REAL",
-        "CREATE TABLE refused_photos (local_id TEXT PRIMARY KEY) STRICT",
+        """
+        CREATE TABLE refused_photos (local_id TEXT PRIMARY KEY) STRICT;
+        ALTER TABLE uploads ADD COLUMN waits INTEGER NOT NULL DEFAULT 0
+        """,
     ]
 
     nonisolated let exports: URL
@@ -260,7 +263,7 @@ actor BackupStore {
 
     private func uploads(_ condition: String, _ values: [(any SQLiteValue)?]) throws -> [Upload] {
         try database.query(
-            "SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, state, tries, modified_at FROM uploads WHERE \(condition)", values
+            "SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, state, tries, modified_at, waits FROM uploads WHERE \(condition)", values
         ) { row in
             Upload(
                 id: row.int(0),
@@ -275,20 +278,24 @@ actor BackupStore {
                     export: row.text(7) ?? ""
                 ),
                 state: Upload.State(rawValue: row.int(8)) ?? .failed,
-                tries: row.int(9)
+                tries: row.int(9),
+                waits: row.int(11)
             )
         }
     }
 
-    /// Each `nextTryAt` counts as a try. An uploaded file stays uploaded.
+    /// Each move to `uploading` counts as a try, and each `nextTryAt` as a wait. An uploaded file stays uploaded.
     func move(_ id: Int, to state: Upload.State, nextTryAt: Date? = nil) throws {
         try database.query(
             """
-            UPDATE uploads SET state = ?2, next_try_at = ?3, tries = tries + (?3 IS NOT NULL)
-            WHERE id = ?1 AND state <> ?4 AND (state, next_try_at) IS NOT (?2, ?3)
+            UPDATE uploads SET state = ?2, next_try_at = ?3, tries = tries + (?2 = ?4), waits = waits + (?3 IS NOT NULL)
+            WHERE id = ?1 AND state <> ?5 AND (state, next_try_at) IS NOT (?2, ?3)
             RETURNING local_id
             """,
-            [id, state.rawValue, nextTryAt?.timeIntervalSinceReferenceDate, Upload.State.uploaded.rawValue]
+            [
+                id, state.rawValue, nextTryAt?.timeIntervalSinceReferenceDate,
+                Upload.State.uploading.rawValue, Upload.State.uploaded.rawValue,
+            ]
         ) { $0.text(0) ?? "" }.forEach(tellWatchers)
     }
 

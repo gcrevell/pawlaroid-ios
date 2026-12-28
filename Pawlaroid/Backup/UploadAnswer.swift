@@ -38,7 +38,7 @@ struct UploadAnswers: Sendable {
         case .stored: try await store.markStored(upload)
         case .signedOut, .outOfSpace: try await store.move(upload.id, to: .queued)
         case .tryAgain:
-            let minutes = upload.tries == 0 ? 1.0 : upload.tries == 1 ? 5 : 30
+            let minutes = upload.waits == 0 ? 1.0 : upload.waits == 1 ? 5 : 30
             try await store.move(upload.id, to: .queued, nextTryAt: now() + minutes * 60)
         case .prepareAgain: if try await !store.refuse(upload) { answer = .failed }
         case .failed: try await store.move(upload.id, to: .failed)

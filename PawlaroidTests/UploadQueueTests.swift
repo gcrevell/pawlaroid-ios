@@ -41,7 +41,7 @@ final class UploadQueueTests {
         #expect(try await store.nextUploads(limit: 10, at: now + 60).map(\.localId) == ["new", "old"])
     }
 
-    @Test("Every state, and each file's tries, are still there after closing and opening")
+    @Test("Every state, and each file's tries and waits, are still there after closing and opening")
     func keptAfterReopening() async throws {
         let states: [String: Upload.State] = ["1": .uploaded, "2": .queued, "3": .uploading, "4": .failed]
         let file = file(takenAt: now + 0.123)
@@ -63,7 +63,7 @@ final class UploadQueueTests {
         #expect(try await store.uploadStates(localIds: ["1", "2", "3", "4", "unknown"]) == states)
         #expect(try await store.nextUploads(limit: 10, at: now + 59) == [])
         let upload = try #require(try await store.nextUploads(limit: 10, at: now + 60).first)
-        #expect(upload == Upload(id: upload.id, localId: "2", file: file, state: .queued, tries: 2))
+        #expect(upload == Upload(id: upload.id, localId: "2", file: file, state: .queued, tries: 2, waits: 2))
     }
 
     @Test("Adding a file that's waiting or uploading again keeps the first and gives back the new export", arguments: [Upload.State.queued, .uploading])
