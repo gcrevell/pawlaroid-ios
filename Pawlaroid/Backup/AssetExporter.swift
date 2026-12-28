@@ -26,6 +26,8 @@ struct AssetExporter: Sendable {
     func export(_ resources: sending [PHAssetResource], rules: BackupRules, stored: [StoredAsset.File] = []) async throws -> [ExportedFile] {
         let types = rules.fileTypes(from: Set(resources.map(\.type)))
         let wanted = resources.filter { types.contains($0.type) }
+        // With several of a type, there's no telling which one goes with the photo's edit.
+        let known = Dictionary(grouping: stored, by: \.type).compactMapValues { $0.count == 1 ? $0[0].sha256 : nil }
         var names: [String] = []
         var files: [ExportedFile] = [], edit: [ExportedFile] = []
         do {
@@ -33,11 +35,9 @@ struct AssetExporter: Sendable {
             // The small file that describes the edit says whether the full-size ones changed. An original never does.
             for resource in wanted.filter({ $0.type == .adjustmentData }) + wanted.filter({ $0.type != .adjustmentData }) {
                 guard let type = AssetDescription.FileType(resource.type) else { continue }
-                let isSameEdit = edit.contains { stored.contains(.init(type: $0.description.type.rawValue, sha256: $0.description.sha256)) }
-                let known = stored.filter { $0.type == type.rawValue }
-                // With several, there's no telling which one the photo has now.
-                if type != .adjustmentData, !type.isEdited || isSameEdit, known.count == 1, let size = resource.dataSize, size > 0 {
-                    files.append(ExportedFile(export: nil, description: .init(resource, type, size: size, sha256: known[0].sha256)))
+                let isSameEdit = edit.contains { $0.description.sha256 == known[$0.description.type.rawValue] }
+                if type != .adjustmentData, !type.isEdited || isSameEdit, let sha256 = known[type.rawValue], let size = resource.dataSize, size > 0 {
+                    files.append(ExportedFile(export: nil, description: .init(resource, type, size: size, sha256: sha256)))
                     continue
                 }
                 let name = UUID().uuidString

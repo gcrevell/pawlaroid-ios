@@ -225,6 +225,22 @@ final class PreparePhotoTests {
         #expect(try await store.nextUploads(limit: 10).map(\.file.export) == ["waiting"])
     }
 
+    @Test("When only part of the last edit was uploaded, the rest is, and an earlier edit's file isn't taken for it", arguments: [
+        [.photo: "still", .fullSizePhoto: "edit", .adjustmentData: "crop", .adjustmentData: "crop 2"],
+        [
+            .photo: "still", .fullSizePhoto: "edit", .fullSizePairedVideo: "edited video", .adjustmentData: "crop",
+            .fullSizePhoto: "edit 2", .adjustmentData: "crop 2",
+        ],
+    ] as [Files])
+    func partOfAnEdit(before: Files) async throws {
+        let now: Files = [.photo: "still", .fullSizePhoto: "edit 2", .fullSizePairedVideo: "edited video 2", .adjustmentData: "crop 2"]
+
+        let change = try await change(from: before, to: now)
+
+        #expect(change.described == hashes(now))
+        #expect(try await store.nextUploads(limit: 10).map(\.file.sha256).contains(hash("edited video 2")))
+    }
+
     @Test("A stored file the server turns out not to have is exported after all")
     func indexOutOfDate() async throws {
         let files: Files = [.photo: "still", .pairedVideo: "video"]
