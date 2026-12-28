@@ -32,13 +32,13 @@ struct Setting: Decodable, Equatable, Sendable {
     var value: SettingValue
 }
 
-enum SettingKey: String, Decodable, CaseIterable, Sendable {
+enum SettingKey: String, Codable, CaseIterable, Sendable {
     case photoPath, maxFileSizeBytes
     case livePhotoVideos, rawWithJpeg, allBurstFrames, hiddenPhotos, videos, screenRecordings, screenshots, edits, keepOlderEdits
     case fullSyncDays
 }
 
-enum SettingValue: Decodable, Equatable, Sendable {
+enum SettingValue: Codable, Equatable, Sendable {
     case bool(Bool)
     case number(Int)
     case text(String)
@@ -51,6 +51,15 @@ enum SettingValue: Decodable, Equatable, Sendable {
             self = .number(number)
         } else {
             self = .text(try value.decode(String.self))
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .bool(let bool): try value.encode(bool)
+        case .number(let number): try value.encode(number)
+        case .text(let text): try value.encode(text)
         }
     }
 
