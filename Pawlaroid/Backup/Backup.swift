@@ -96,6 +96,28 @@ final class Backup {
         await run?.value
     }
 
+    /// While the server is away, iOS tries the files again without telling the app. This asks the server too, until the task is canceled.
+    func watchServer(every interval: Duration = .seconds(10)) async {
+        var isBack = false
+        while (try? await Task.sleep(for: interval)) != nil {
+            let isWaiting = (try? await store.waitingExports().isEmpty) == false
+            guard isWaiting || problem == .notReachable, let session, let api = makeAPI(session) else { continue }
+            var isLost = false
+            do { _ = try await api.settings() } catch { isLost = (error as? APIError)?.isLostServer == true }
+            if Task.isCancelled || self.session != session { continue }
+            if isLost {
+                problem = .notReachable
+            } else if problem == .notReachable {
+                problem = nil
+                isBack = true
+                goOn()
+            } else if isBack {
+                isBack = false
+                if await !uploads.isSending(within: interval) { try? await uploads.startOver() }
+            }
+        }
+    }
+
     /// Leaves nothing of the account's backup on the phone. The next `start` waits for that.
     func signOut() {
         cancelBackgroundTasks()

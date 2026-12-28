@@ -162,6 +162,7 @@ final class UploadSessionTests {
         try await uploads.stop()
         _ = try await add("b")
         try await uploads.start()
+        try await uploads.startOver()
 
         try await wait { await uploads.session.allTasks.isEmpty }
         #expect(try await store.uploadStates(localIds: ["a", "b"]) == ["a": .queued, "b": .queued])

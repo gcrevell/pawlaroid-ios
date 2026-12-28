@@ -156,6 +156,38 @@ struct BackupTests {
         #expect(backup.problem == nil)
     }
 
+    @Test("A server that goes away while files upload is noticed, and once it's back, iOS gets the file again and the backup goes on")
+    func watched() async throws {
+        let phone = try FakePhone(), backup = phone.backup()
+        phone.library.photos = [.made("1")]
+        backup.start(for: session)
+        try await phone.wait { !backup.isRunning }
+        #expect(backup.problem == nil)
+
+        let watch = Task { await backup.watchServer(every: .milliseconds(5)) }
+        defer { watch.cancel() }
+        phone.settingsFailure = .unreachable
+        try await phone.wait { backup.problem == .notReachable }
+
+        phone.library.photos = [.made("2"), .made("1")]
+        phone.settingsFailure = nil
+        try await phone.wait { phone.steps.contains("export 2") && !backup.isRunning }
+        #expect(backup.problem == nil)
+        try await phone.wait { phone.server.requests.count { $0.url == phone.server.requests[0].url } == 2 }
+    }
+
+    @Test("With nothing to upload, the server is left alone")
+    func nothingToWatch() async throws {
+        let phone = try FakePhone(), backup = phone.backup()
+        backup.start(for: session)
+        try await phone.wait { !backup.isRunning }
+
+        let watch = Task { await backup.watchServer(every: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(100))
+        watch.cancel()
+        #expect(phone.steps.count { $0 == "settings" } == 1)
+    }
+
     @Test("A photo the server didn't expect is prepared again once")
     func preparedAgain() async throws {
         let phone = try FakePhone(server: StubServer(status: 422)), backup = phone.backup()

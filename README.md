@@ -13,7 +13,7 @@ Each time Pawlaroid comes to the front, signed in and with access to your photos
 3. Exports each one's files that the server doesn't have, describes the photo to it, and queues the files it's missing. For a photo it already has, the small file that describes the edit says whether the edited ones changed, so marking a favorite sends only the photo's details.
 4. Hands the queued files to iOS, which goes on uploading them while you use other apps. Swiping Pawlaroid away stops them until you open it again.
 
-It stops exporting while 100 files or 2 GB wait to upload, so that exports don't fill your phone. When the server doesn't answer or is full, it stops until the next backup starts, or until you tap **Try again** on the card that says the server is out of space. While the server can't be reached, iOS keeps trying to send the files it already has.
+It stops exporting while 100 files or 2 GB wait to upload, so that exports don't fill your phone. When the server doesn't answer or is full, it stops until the next backup starts, or until you tap **Try again** on the card that says the server is out of space. While the server can't be reached, iOS keeps trying to send the files it already has. With Pawlaroid open, it also looks for the server every 10 seconds, and goes on with the backup once it answers.
 
 While the app is closed, iOS starts it for two kinds of backup, and decides when:
 

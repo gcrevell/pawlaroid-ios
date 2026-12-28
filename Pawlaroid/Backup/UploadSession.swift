@@ -34,6 +34,7 @@ actor UploadSession {
     private var needsStart = false
     /// By task, so the store is read once for a task and not each time some of it is sent.
     private var sending: [Int: Upload] = [:]
+    private var lastSent: ContinuousClock.Instant?
 
     init(
         store: BackupStore, sessionStore: any SessionStore, configuration: URLSessionConfiguration = UploadSession.background,
@@ -76,6 +77,17 @@ actor UploadSession {
         isStopped = false
         try await start()
     }
+
+    /// Hands iOS the files it has again. After a lost connection it waits longer before each try, for minutes or hours.
+    func startOver() async throws {
+        try await afterLastChange {
+            if $0.isStopped { return }
+            try await $0.store.requeue($0.cancelStrayTasks(for: nil))
+            try await $0.handOver()
+        }
+    }
+
+    func isSending(within time: Duration) -> Bool { lastSent.map { .now - $0 < time } ?? false }
 
     private func afterLastChange(_ change: @escaping @Sendable (isolated UploadSession) async throws -> Void) async throws {
         let task = Task { [lastChange] in
@@ -144,6 +156,7 @@ actor UploadSession {
     private func handle(_ event: UploadDelegate.Event) async {
         switch event {
         case .sent(let task, let bytes):
+            lastSent = .now
             let id = task.taskIdentifier
             if sending[id] == nil { sending[id] = try? await upload(for: task) }
             if let upload = sending[id] { await sent(upload, bytes) }
