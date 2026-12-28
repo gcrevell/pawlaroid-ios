@@ -25,6 +25,11 @@ actor UploadSession {
     private let finished: @Sendable (FinishedUpload) async -> Void
     private let delegate = UploadDelegate()
     private var lastStart: Task<Void, any Error>?
+    private var hasMatched = false
+    private var account: SavedSession?
+    /// The latest task made for each row since the app launched.
+    private var newTasks: [Int: Int] = [:]
+    private var needsStart = false
 
     init(
         store: BackupStore, sessionStore: any SessionStore, configuration: URLSessionConfiguration = UploadSession.background,
@@ -55,8 +60,21 @@ actor UploadSession {
         try await start.value
     }
 
+    /// iOS wants `done` called once the uploads it woke the app for have been dealt with.
+    @MainActor func wake(done: @escaping () -> Void) {
+        delegate.done = done
+    }
+
     private func handOver() async throws {
-        guard let account = try sessionStore.read() else { return }
+        let account = try sessionStore.read()
+        let withoutTask = try await cancelStrayTasks(for: account)
+        // After that, a row with no task has most likely just finished, and its answer is on the way.
+        if !hasMatched || account != self.account {
+            for id in withoutTask { try await store.move(id, to: .queued) }
+            self.account = account
+            hasMatched = true
+        }
+        guard let account else { return }
         for upload in try await store.nextUploads(limit: .max) {
             try await store.move(upload.id, to: .uploading)
             let export = store.exports.appending(path: upload.file.export)
@@ -69,27 +87,69 @@ actor UploadSession {
             }
             let task = session.uploadTask(with: request, fromFile: export)
             task.taskDescription = String(upload.id)
+            newTasks[upload.id] = task.taskIdentifier
             task.resume()
         }
+    }
+
+    /// Returns the rows that say uploading with no task behind them.
+    private func cancelStrayTasks(for account: SavedSession?) async throws -> Set<Int> {
+        let tasks = await session.allTasks
+        let unhandled = delegate.unhandled.withLock { $0 }
+        var withoutTask = Set(try await store.uploading().map(\.id))
+        for task in tasks {
+            if let upload = try await upload(for: task), isCurrent(task, upload, account), withoutTask.remove(upload.id) != nil { continue }
+            task.taskDescription = nil
+            task.cancel()
+        }
+        for task in unhandled {
+            if let upload = try await upload(for: task) { withoutTask.remove(upload.id) }
+        }
+        return withoutTask
     }
 
     private func handle(_ event: UploadDelegate.Event) async {
         switch event {
         case .sent(let task, let bytes):
             if let upload = try? await upload(for: task) { await sent(upload, bytes) }
-        case .finished(let task, let body):
-            guard let upload = try? await upload(for: task) else { return }
+        case .finished(let task, let body, let error):
+            try? await finish(task, body, error)
+            let isLast = delegate.unhandled.withLock {
+                $0.remove(task)
+                return $0.isEmpty
+            }
+            if needsStart, isLast, (try? await start()) != nil { needsStart = false }
+        case .allFinished:
+            await delegate.tellIOS()
+        }
+    }
+
+    private func finish(_ task: URLSessionTask, _ body: Data, _ error: URLError?) async throws {
+        guard let upload = try await upload(for: task) else { return }
+        // Swiping the app away cancels its tasks, and the next launch hears about it.
+        let wasSwipedAway = error?.code == .cancelled && newTasks[upload.id] == nil
+        if !wasSwipedAway, isCurrent(task, upload, try sessionStore.read()) {
             let response = task.response?.url == task.originalRequest?.url ? task.response as? HTTPURLResponse : nil
             await finished(FinishedUpload(upload: upload, status: response?.statusCode, body: body))
+        } else {
+            try await store.move(upload.id, to: .queued)
+            needsStart = true
         }
     }
 
     /// A replaced database starts its IDs over, so the ID alone could be another photo's.
     private func upload(for task: URLSessionTask) async throws -> Upload? {
         guard let id = task.taskDescription.flatMap(Int.init), let upload = try await store.upload(id),
-              let path = Self.path(for: upload.file), task.originalRequest?.url?.path().hasSuffix(path) == true
+              let path = Self.path(for: upload.file), task.originalRequest?.url?.path().hasSuffix(path) == true,
+              newTasks[id] == nil || newTasks[id] == task.taskIdentifier
         else { return nil }
         return upload
+    }
+
+    private func isCurrent(_ task: URLSessionTask, _ upload: Upload, _ account: SavedSession?) -> Bool {
+        guard let account, let request = Self.request(for: upload.file, account), let made = task.originalRequest else { return false }
+        return made.url == request.url
+            && made.value(forHTTPHeaderField: "Authorization") == request.value(forHTTPHeaderField: "Authorization")
     }
 
     private static func path(for file: Upload.File) -> String? {
@@ -108,15 +168,24 @@ actor UploadSession {
 private final class UploadDelegate: NSObject, URLSessionDataDelegate {
     enum Event {
         case sent(URLSessionTask, bytes: Int)
-        case finished(URLSessionTask, body: Data)
+        case finished(URLSessionTask, body: Data, error: URLError?)
+        case allFinished
     }
 
     let events: AsyncStream<Event>
+    /// The finished tasks that are still in `events`.
+    let unhandled = Mutex<Set<URLSessionTask>>([])
+    @MainActor var done: (() -> Void)?
     private let continuation: AsyncStream<Event>.Continuation
     private let bodies = Mutex<[Int: Data]>([:])
 
     override init() {
         (events, continuation) = AsyncStream.makeStream()
+    }
+
+    @MainActor func tellIOS() {
+        done?()
+        done = nil
     }
 
     func urlSession(
@@ -131,7 +200,12 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         let body = bodies.withLock { $0.removeValue(forKey: task.taskIdentifier) } ?? Data()
-        continuation.yield(.finished(task, body: body))
+        unhandled.withLock { _ = $0.insert(task) }
+        continuation.yield(.finished(task, body: body, error: error as? URLError))
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        continuation.yield(.allFinished)
     }
 
     func urlSession(_ session: URLSession, didBecomeInvalidWithError error: (any Error)?) {
