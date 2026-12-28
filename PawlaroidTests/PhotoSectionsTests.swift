@@ -134,4 +134,9 @@ struct PhotoSectionsTests {
     func emptyLibrary() {
         #expect(PhotoSections.group([], today: .now, calendar: calendar()).isEmpty)
     }
+
+    @Test("A section says how many photos it has", arguments: [(1, "1 photo"), (412, "412 photos"), (1234, "\(1234.formatted()) photos")])
+    func photoCount(count: Int, text: String) {
+        #expect(PhotoSection(name: "Today", photos: 5..<5 + count).photoCount == text)
+    }
 }

@@ -120,12 +120,18 @@ struct ScrubberTests {
         #expect(grid.view.contentOffset.y >= -100)
     }
 
-    @Test("The details show while the handle is held")
+    @Test("The details show while the handle is held, and say the section at both ends")
     func details() {
         scrubber.follow()
         #expect(scrubber.details.alpha == 0)
         hold(at: 9000)
         #expect(scrubber.details.alpha == 1)
+        drag(by: -2000)
+        #expect(scrubber.details.name.text == "Today")
+        #expect(scrubber.details.count.text == "3 photos")
+        drag(by: 4000)
+        #expect(scrubber.details.name.text == "No date")
+        #expect(scrubber.details.count.text == "2 photos")
         scrubber.endTracking(touch, with: nil)
         #expect(scrubber.details.alpha == 0)
     }
