@@ -18,7 +18,8 @@ struct SettingView: View {
     @ViewBuilder private var control: some View {
         switch setting.type {
         case .boolean: SwitchSetting(setting: setting)
-        case .number, .dropdown, .photoPath: SettingValueRow(setting: setting)
+        case .dropdown: ChoiceSetting(setting: setting)
+        case .number, .photoPath: SettingValueRow(setting: setting)
         }
     }
 }
