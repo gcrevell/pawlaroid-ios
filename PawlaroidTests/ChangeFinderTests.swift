@@ -104,11 +104,12 @@ final class ChangeFinderTests {
         #expect(api.asked == [["cloud:a", "cloud:b"], ["cloud:c"]])
     }
 
-    @Test("A photo with no cloud ID is asked about by its local ID, and gets its cloud ID once it has one")
+    @Test("A photo with no cloud ID is looked up by its local ID, and comes back once it has one so that other devices find it")
     func noCloudId() async throws {
         library.photos = [photo("a")]
         library.cloudIds["a"] = .failure(PHPhotosError(.identifierNotFound))
-        #expect(try await find() == ["a"])
+        api.assets = [StoredAsset(id: 1, cloudId: nil, localId: "a", modifiedAt: Self.modified, files: [.init(type: "photo", sha256: "aa")])]
+        #expect(try await find() == [])
         #expect(api.asked == [["a"]])
 
         library.cloudIds["a"] = nil
@@ -116,6 +117,16 @@ final class ChangeFinderTests {
 
         #expect(api.asked == [["a"], ["cloud:a"]])
         #expect(library.askedForTypes == ["a"])
+    }
+
+    @Test("A photo with no file to back up yet is asked about again")
+    func stillProcessing() async throws {
+        library.photos = [photo("a")]
+        library.fileTypes["a"] = [.photoProxy]
+        #expect(try await find() == [])
+
+        library.fileTypes["a"] = [.photo]
+        #expect(try await find() == ["a"])
     }
 
     @Test("A photo whose cloud ID lookup fails waits for the next backup")

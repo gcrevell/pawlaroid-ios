@@ -31,6 +31,8 @@ struct ChangeFinder: Sendable {
                 let files = rules.storedTypes(from: photo.fileTypes)
                 guard !files.isEmpty else { return false }
                 guard let asset = stored[photo.localId, photo.cloudId], asset.isCurrent(for: photo.modifiedAt) else { return true }
+                // Without its new cloud ID, another device wouldn't find it and would upload it again.
+                if asset.cloudId != photo.cloudId { return true }
                 let waiting = uploads.filter { $0.state != .uploaded }
                 return !files.isSubset(of: asset.files.map(\.type) + waiting.map(\.file.type))
             }
@@ -59,7 +61,8 @@ struct ChangeFinder: Sendable {
             else { return nil }
             return KnownPhoto(localId: localId, cloudId: cloudId, modifiedAt: photo.modifiedAt, fileTypes: fileTypes)
         }
-        try await store.remember(known.filter { before[$0.localId] != $0 })
+        // A photo that's still being processed can have no file to back up yet.
+        try await store.remember(known.filter { before[$0.localId] != $0 && $0.fileTypes.contains { AssetDescription.FileType($0) != nil } })
         return known
     }
 }
