@@ -196,7 +196,7 @@ actor BackupStore {
     }
 
     /// Takes all the files a photo needs now, in place of its failed and uploaded ones.
-    /// A file that's already waiting stays as it is, unless its asset ID changes, which queues it again.
+    /// A file that's already waiting only gets the photo's new date, unless its asset ID changes, which queues it again.
     /// Returns the names of the exports the queue doesn't need anymore. The index gets `stored` in the same transaction.
     func add(
         _ files: [Upload.File], for localId: String, as state: Upload.State = .queued, indexing stored: StoredAsset? = nil
@@ -223,6 +223,10 @@ actor BackupStore {
                         file.type, file.sha256, file.size, file.export, state.rawValue,
                     ]
                 ) { $0.text(0) ?? "" }
+                try database.run(
+                    "UPDATE uploads SET modified_at = ? WHERE local_id = ? AND type = ? AND sha256 = ? AND asset_id = ?",
+                    [file.modifiedAt?.timeIntervalSinceReferenceDate, localId, file.type, file.sha256, file.assetId]
+                )
             }
             if let stored { try write([stored]) }
             try forgetRefusal(localId)
@@ -312,13 +316,18 @@ actor BackupStore {
         ) { $0.text(0) ?? "" }.forEach(tellWatchers)
     }
 
-    /// The index gets the file too.
+    /// The index gets the file too. One from an earlier edit can finish after a newer description that leaves it out.
     func markStored(_ upload: Upload) throws {
         try database.transaction {
             try database.run("UPDATE uploads SET state = ?, next_try_at = NULL WHERE id = ?", [Upload.State.uploaded.rawValue, upload.id])
-            let file = StoredAsset.File(type: upload.file.type, sha256: upload.file.sha256)
-            try write(assets("id = ?", [upload.file.assetId]).filter { !$0.files.contains(file) }.map {
-                StoredAsset(id: $0.id, cloudId: $0.cloudId, localId: $0.localId, modifiedAt: $0.modifiedAt, files: $0.files + [file])
+            let file = upload.file
+            try write(assets("id = ?", [file.assetId]).filter { asset in
+                !asset.files.contains { $0.type == file.type && $0.sha256 == file.sha256 }
+            }.map { asset in
+                let isNewest = asset.isCurrent(for: file.modifiedAt) && !asset.isNewer(than: file.modifiedAt)
+                return StoredAsset(
+                    id: asset.id, cloudId: asset.cloudId, localId: asset.localId, modifiedAt: asset.modifiedAt,
+                    files: asset.files + [.init(type: file.type, sha256: file.sha256, isNewest: isNewest)])
             })
             try forgetRefusal(upload.localId)
         }

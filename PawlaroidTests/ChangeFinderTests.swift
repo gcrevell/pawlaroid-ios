@@ -197,6 +197,28 @@ final class ChangeFinderTests {
         #expect(try await find() == [])
     }
 
+    @Test("A photo whose newest edit the server is missing comes back, unless this device doesn't have that edit yet", arguments: [
+        (false, 0, ["a"]), (true, 0, []), (nil, 0, []), (false, 60, []),
+    ] as [(Bool?, TimeInterval, [String])])
+    func missingEdit(isNewest: Bool?, later: TimeInterval, expected: [String]) async throws {
+        library.photos = [photo("a")]
+        library.fileTypes["a"] = [.photo, .fullSizePhoto]
+        api.assets = [stored("a", modifiedAt: Self.modified + later, files: ["photo", "fullSizePhoto"], editIsNewest: isNewest)]
+
+        #expect(try await find() == expected)
+        #expect(try await find() == expected)
+    }
+
+    @Test("Turning edits back on brings back a photo whose stored edit is an older one")
+    func editsTurnedOn() async throws {
+        library.photos = [photo("a")]
+        library.fileTypes["a"] = [.photo, .fullSizePhoto]
+        api.assets = [stored("a", files: ["photo", "fullSizePhoto"], editIsNewest: false)]
+
+        #expect(try await find(BackupSettings(off: [], edits: .original)) == [])
+        #expect(try await find() == ["a"])
+    }
+
     private func queue(_ type: String) async throws -> Upload {
         let file = Upload.File(takenAt: nil, assetId: 1, type: type, sha256: "aa", size: 1, export: "export")
         _ = try await store.add([file], for: "a", indexing: stored("a"))
@@ -219,10 +241,10 @@ final class ChangeFinderTests {
         LibraryPhoto(localId: localId, mediaType: type, mediaSubtypes: [], takenAt: nil, modifiedAt: modifiedAt)
     }
 
-    private func stored(_ name: String, localId: String? = nil, modifiedAt: Date = modified, files: [String] = ["photo"]) -> StoredAsset {
+    private func stored(_ name: String, localId: String? = nil, modifiedAt: Date = modified, files: [String] = ["photo"], editIsNewest: Bool? = nil) -> StoredAsset {
         StoredAsset(
             id: name.hashValue, cloudId: "cloud:\(name)", localId: localId ?? name, modifiedAt: modifiedAt,
-            files: files.map { .init(type: $0, sha256: "aa") })
+            files: files.map { .init(type: $0, sha256: "aa", isNewest: $0 == "fullSizePhoto" ? editIsNewest : nil) })
     }
 }
 

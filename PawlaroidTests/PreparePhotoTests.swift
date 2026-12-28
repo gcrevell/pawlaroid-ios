@@ -228,7 +228,7 @@ final class PreparePhotoTests {
     private func stored(_ files: KeyValuePairs<AssetDescription.FileType, String>) -> StoredAsset {
         StoredAsset(
             id: 7, cloudId: "cloud:1", localId: photo.localIdentifier, modifiedAt: photo.modificationDate,
-            files: files.map { .init(type: $0.key.rawValue, sha256: hash($0.value)) }
+            files: files.map { .init(type: $0.key.rawValue, sha256: hash($0.value), isNewest: true) }
         )
     }
 

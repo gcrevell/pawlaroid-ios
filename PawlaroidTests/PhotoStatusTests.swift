@@ -53,6 +53,13 @@ final class PhotoStatusTests {
         #expect(status(upload: .uploaded, stored: ["photo"], storedAt: FakePhoto.modified - 1) == .queued)
     }
 
+    @Test("A photo whose newest edit the server is missing isn't Uploaded, unless this device doesn't have that edit yet", arguments: [
+        (false, 0, .queued), (true, 0, .uploaded), (nil, 0, .uploaded), (false, 0.0004, .queued), (false, 60, .uploaded),
+    ] as [(Bool?, TimeInterval, PhotoStatus)])
+    func missingEdit(isNewest: Bool?, later: TimeInterval, expected: PhotoStatus) {
+        #expect(status(stored: ["photo"], isNewest: isNewest, storedAt: FakePhoto.modified + later) == expected)
+    }
+
     @Test("A photo with no files to back up is Skipped, even when the index has it")
     func noFiles() {
         #expect(status(files: [.audio]) == .skipped)
@@ -265,18 +272,21 @@ final class PhotoStatusTests {
     }
 
     private func status(
-        _ subtypes: PHAssetMediaSubtype = [], upload: Upload.State? = nil, stored types: [String]? = nil, storedAt: Date? = FakePhoto.modified,
+        _ subtypes: PHAssetMediaSubtype = [], upload: Upload.State? = nil, stored types: [String]? = nil, isNewest: Bool? = nil,
+        storedAt: Date? = FakePhoto.modified,
         files: Set<PHAssetResourceType> = [.photo], settings: BackupSettings? = BackupSettings(off: [])
     ) -> PhotoStatus? {
         let photo = LibraryPhoto(localId: "photo", mediaType: .image, mediaSubtypes: subtypes, takenAt: nil, modifiedAt: FakePhoto.modified)
-        let stored = types.map { stored(1, cloudId: nil, localId: "photo", files: $0, modifiedAt: storedAt) }
+        let stored = types.map { stored(1, cloudId: nil, localId: "photo", files: $0, isNewest: isNewest, modifiedAt: storedAt) }
         return PhotoStatus(of: photo, upload: upload, stored: stored, settings: settings, availableTypes: files)
     }
 
     private func stored(
-        _ id: Int, cloudId: String?, localId: String, files: [String] = ["photo"], modifiedAt: Date? = FakePhoto.modified
+        _ id: Int, cloudId: String?, localId: String, files: [String] = ["photo"], isNewest: Bool? = nil, modifiedAt: Date? = FakePhoto.modified
     ) -> StoredAsset {
-        StoredAsset(id: id, cloudId: cloudId, localId: localId, modifiedAt: modifiedAt, files: files.map { .init(type: $0, sha256: "aa") })
+        StoredAsset(
+            id: id, cloudId: cloudId, localId: localId, modifiedAt: modifiedAt,
+            files: files.map { .init(type: $0, sha256: "aa", isNewest: isNewest) })
     }
 
     private func file(_ sha256: String, size: Int = 1) -> Upload.File {
