@@ -52,6 +52,7 @@ actor BackupStore {
         CREATE TABLE refused_photos (local_id TEXT PRIMARY KEY) STRICT;
         ALTER TABLE uploads ADD COLUMN waits INTEGER NOT NULL DEFAULT 0
         """,
+        "ALTER TABLE full_sync ADD COLUMN backed_up_at REAL",
     ]
 
     nonisolated let exports: URL
@@ -105,7 +106,7 @@ actor BackupStore {
                 for table in ["stored_assets", "uploads", "known_photos", "described_photos", "refused_photos"] {
                     try database.run("DELETE FROM \(table)")
                 }
-                try database.run("UPDATE full_sync SET finished_at = NULL")
+                try database.run("UPDATE full_sync SET finished_at = NULL, backed_up_at = NULL")
             }
         } catch {
             database = try Self.startedOver(file, exports: exports)
@@ -172,6 +173,20 @@ actor BackupStore {
         try database.query("SELECT finished_at FROM full_sync") { $0.double(0) }[0].map(Date.init(timeIntervalSinceReferenceDate:))
     }
 
+    func finishBackup(at finished: Date = .now) throws {
+        try setLastBackup(finished)
+        tellWatchers(nil)
+    }
+
+    private func setLastBackup(_ finished: Date) throws {
+        try database.run("UPDATE full_sync SET backed_up_at = ?", [finished.timeIntervalSinceReferenceDate])
+    }
+
+    /// When a backup last finished, or a file after it.
+    func lastBackup() throws -> Date? {
+        try database.query("SELECT backed_up_at FROM full_sync") { $0.double(0) }[0].map(Date.init(timeIntervalSinceReferenceDate:))
+    }
+
     /// By local ID. Leaves out photos nobody has asked PhotoKit about.
     func knownPhotos(localIds: [String]) throws -> [String: KnownPhoto] {
         let decoder = JSONDecoder()
@@ -198,6 +213,7 @@ actor BackupStore {
                 )
             }
         }
+        photos.map(\.localId).forEach(tellWatchers)
     }
 
     /// Call it before the server hears about a photo. `add` ends it, so what's left are photos whose files never got to the queue.
@@ -333,7 +349,7 @@ actor BackupStore {
     }
 
     /// The index gets the file too. One from an earlier edit can finish after a newer description that leaves it out.
-    func markStored(_ upload: Upload) throws {
+    func markStored(_ upload: Upload, at now: Date = .now) throws {
         try database.transaction {
             try database.run("UPDATE uploads SET state = ?, next_try_at = NULL WHERE id = ?", [Upload.State.uploaded.rawValue, upload.id])
             let file = upload.file
@@ -346,6 +362,7 @@ actor BackupStore {
                     files: asset.files + [.init(type: file.type, sha256: file.sha256, isNewest: isNewest)])
             })
             try forgetRefusal(upload.localId)
+            try setLastBackup(now)
         }
         tellWatchers(upload.localId)
     }

@@ -130,6 +130,32 @@ struct BackupTests {
         #expect(backup.problem == nil)
     }
 
+    @Test("An upload that gets no answer, or a proxy's, says the server can't be reached", arguments: [
+        StubServer(failing: .cannotConnectToHost), StubServer(status: 502), StubServer(status: 404, body: "Not Found"), StubServer(status: 200, body: "<html>"),
+    ])
+    func unansweredUpload(server: StubServer) async throws {
+        let phone = try FakePhone(server: server), backup = phone.backup()
+        phone.library.photos = [.made("1")]
+        backup.start(for: session)
+        try await phone.wait { !backup.isRunning && backup.problem == .notReachable }
+    }
+
+    @Test("Once an upload gets through again, the backup goes on")
+    func reachableAgain() async throws {
+        let phone = try FakePhone(server: StubServer(status: 200)), backup = phone.backup()
+        phone.settingsFailure = .unreachable
+        backup.start(for: session)
+        try await phone.wait { backup.problem == .notReachable && !backup.isRunning }
+
+        phone.settingsFailure = nil
+        _ = try await phone.store.add([.init(takenAt: nil, assetId: 7, type: "photo", sha256: "aa", size: 0, export: "waiting")], for: "a")
+        try FileManager.default.createDirectory(at: phone.store.exports, withIntermediateDirectories: true)
+        try Data().write(to: phone.store.exports.appending(path: "waiting"))
+        try await backup.uploads.start()
+        try await phone.wait { phone.steps.count { $0 == "settings" } == 2 && !backup.isRunning }
+        #expect(backup.problem == nil)
+    }
+
     @Test("A photo the server didn't expect is prepared again once")
     func preparedAgain() async throws {
         let phone = try FakePhone(server: StubServer(status: 422)), backup = phone.backup()
