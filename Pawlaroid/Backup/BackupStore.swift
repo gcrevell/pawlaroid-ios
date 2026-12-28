@@ -43,7 +43,7 @@ actor BackupStore {
     nonisolated let exports: URL
     private let file: URL
     private var database: SQLiteDatabase
-    private var watchers: [AsyncStream<String>.Continuation] = []
+    private var watchers: [AsyncStream<String?>.Continuation] = []
 
     init(folder: URL = BackupStore.folder) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -106,6 +106,7 @@ actor BackupStore {
 
     func update(_ assets: [StoredAsset]) throws {
         try database.transaction { try write(assets) }
+        tellWatchers(nil)
     }
 
     /// Starts the file over if it's damaged, because opening it doesn't read all of it.
@@ -117,6 +118,7 @@ actor BackupStore {
             database = try Self.startedOver(file, exports: exports)
             try replaceIndex(with: assets, at: finished)
         }
+        tellWatchers(nil)
     }
 
     private func replaceIndex(with assets: [StoredAsset], at finished: Date) throws {
@@ -162,7 +164,7 @@ actor BackupStore {
             if let stored { try write([stored]) }
             unneeded.subtract(try database.query("SELECT export FROM uploads WHERE local_id = ?", [localId]) { $0.text(0) ?? "" })
         }
-        if !changed.isEmpty { tellWatchers(localId) }
+        if stored != nil || !changed.isEmpty { tellWatchers(localId) }
         return unneeded
     }
 
@@ -234,14 +236,14 @@ actor BackupStore {
         return Dictionary(uniqueKeysWithValues: totals)
     }
 
-    /// The photo's local ID for each change to the queue from now on.
-    func uploadChanges() -> AsyncStream<String> {
-        let (changes, watcher) = AsyncStream.makeStream(of: String.self)
+    /// The photo's local ID for each change to the queue or index from now on, or nil when any photo may have changed.
+    func changes() -> AsyncStream<String?> {
+        let (changes, watcher) = AsyncStream.makeStream(of: String?.self)
         watchers.append(watcher)
         return changes
     }
 
-    private func tellWatchers(_ localId: String) {
+    private func tellWatchers(_ localId: String?) {
         watchers.removeAll { if case .terminated = $0.yield(localId) { true } else { false } }
     }
 
