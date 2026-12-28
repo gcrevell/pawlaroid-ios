@@ -3,6 +3,12 @@ import SatelliteNebula
 import SwiftUI
 
 struct UploadsView: View {
+    private struct PhotosToShow: Equatable {
+        let access: PHAuthorizationStatus
+        let hiddenPhotos, allBurstFrames: Bool
+        let today: Date
+    }
+
     let session: SavedSession
     @Environment(AppModel.self) private var model
     @Environment(SettingsModel.self) private var settings: SettingsModel?
@@ -10,11 +16,21 @@ struct UploadsView: View {
     @State private var photoAccess = PhotoAccess()
     @State private var pickerPresenter = UIViewController()
     @State private var photos: GridPhotos?
+    @State private var today = Calendar.current.startOfDay(for: .now)
 
     var body: some View {
         ZStack {
-            if let photos, !photos.sections.isEmpty {
-                PhotoGrid(photos: photos) { photoAccessCard }.ignoresSafeArea()
+            if let photos {
+                PhotoGrid(photos: photos) {
+                    VStack(spacing: 0) {
+                        photoAccessCard
+                        if photos.sections.isEmpty {
+                            ContentUnavailableView(
+                                "Nothing to back up yet", systemImage: "photo.on.rectangle.angled", description: Text("Your photos and videos will show up here."))
+                        }
+                    }
+                }
+                .ignoresSafeArea()
             } else {
                 ScrollView { photoAccessCard }
             }
@@ -37,13 +53,17 @@ struct UploadsView: View {
         }
         .task(id: photosToShow) {
             guard photoAccess.canSeePhotos else { return photos = nil }
-            let loaded = await GridPhotos.load(for: settings?.settings)
-            if !Task.isCancelled { photos = loaded }
+            await GridPhotos.follow(for: settings?.settings) { if !Task.isCancelled { photos = $0 } }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            today = Calendar.current.startOfDay(for: .now)
         }
     }
 
-    private var photosToShow: [Bool] {
-        [photoAccess.canSeePhotos, settings?.settings?.hiddenPhotos ?? false, settings?.settings?.allBurstFrames ?? false]
+    private var photosToShow: PhotosToShow {
+        let settings = settings?.settings
+        return PhotosToShow(
+            access: photoAccess.status, hiddenPhotos: settings?.hiddenPhotos ?? false, allBurstFrames: settings?.allBurstFrames ?? false, today: today)
     }
 
     private var photoAccessCard: some View {
