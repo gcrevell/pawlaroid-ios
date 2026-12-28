@@ -360,14 +360,28 @@ struct SettingsModelTests {
         await model.load()
         let window = try window(showing: UIHostingController(rootView: BackupSettingsView().environment(model).environment(\.scenePhase, .inactive)))
         defer { window.isHidden = true }
-        while buttons(in: window).count < 8 { try await Task.sleep(for: .milliseconds(10)) }
+        while buttons(in: window).count < 9 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(!buttons(in: window).contains { $0.accessibilityTraits.contains(.notEnabled) })
         api.loadFailure = .unreachable
         await model.load()
         try await Task.sleep(for: .milliseconds(500))
         let locked = buttons(in: window)
-        #expect(locked.count == 8)
+        #expect(locked.count == 9)
         #expect(locked.allSatisfy { $0.accessibilityTraits.contains(.notEnabled) && $0.accessibilityHint == "Can't reach your server" })
+    }
+
+    @Test("Taking a failure leaves the others, and it's gone from the page")
+    func takesSaveProblem() async {
+        await model.load()
+        let path = model.change(.photoPath, to: .text("a//b"))
+        await api.answerSave(failing: refusal)
+        await path.value
+        let videos = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: refusal)
+        await videos.value
+        #expect(model.takeSaveProblem(for: .photoPath) == refusal)
+        #expect(model.takeSaveProblem(for: .photoPath) == nil)
+        #expect(model.saveProblems == [.videos: refusal])
     }
 
     @Test("Popping the Backup settings page forgets its failures, and still saves a waiting change")
