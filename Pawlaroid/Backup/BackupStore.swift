@@ -48,6 +48,7 @@ actor BackupStore {
         """,
         "CREATE TABLE described_photos (local_id TEXT PRIMARY KEY) STRICT",
         "ALTER TABLE uploads ADD COLUMN modified_at REAL",
+        "CREATE TABLE refused_photos (local_id TEXT PRIMARY KEY) STRICT",
     ]
 
     nonisolated let exports: URL
@@ -94,15 +95,19 @@ actor BackupStore {
 
     /// Like the server's lookup, a local ID finds only an asset that has no cloud ID.
     func assets(cloudIds: [String], localIds: [String]) throws -> [StoredAsset] {
-        let decoder = JSONDecoder()
-        return try database.query(
+        try assets(
             """
-            SELECT id, cloud_id, local_id, modified_at, files FROM stored_assets
-            WHERE cloud_id IN (SELECT value FROM json_each(?))
+            cloud_id IN (SELECT value FROM json_each(?))
                 OR (cloud_id IS NULL AND local_id IN (SELECT value FROM json_each(?)))
-            ORDER BY id
             """,
             [json(cloudIds), json(localIds)]
+        )
+    }
+
+    private func assets(_ condition: String, _ values: [(any SQLiteValue)?]) throws -> [StoredAsset] {
+        let decoder = JSONDecoder()
+        return try database.query(
+            "SELECT id, cloud_id, local_id, modified_at, files FROM stored_assets WHERE \(condition) ORDER BY id", values
         ) { row in
             StoredAsset(
                 id: row.int(0),
@@ -293,6 +298,29 @@ actor BackupStore {
             "UPDATE uploads SET state = ? WHERE state = ? AND id IN (SELECT value FROM json_each(?)) RETURNING local_id",
             [Upload.State.queued.rawValue, Upload.State.uploading.rawValue, json(ids)]
         ) { $0.text(0) ?? "" }.forEach(tellWatchers)
+    }
+
+    /// The index gets the file too.
+    func markStored(_ upload: Upload) throws {
+        try database.transaction {
+            try database.run("UPDATE uploads SET state = ?, next_try_at = NULL WHERE id = ?", [Upload.State.uploaded.rawValue, upload.id])
+            let file = StoredAsset.File(type: upload.file.type, sha256: upload.file.sha256)
+            try write(assets("id = ?", [upload.file.assetId]).filter { !$0.files.contains(file) }.map {
+                StoredAsset(id: $0.id, cloudId: $0.cloudId, localId: $0.localId, modifiedAt: $0.modifiedAt, files: $0.files + [file])
+            })
+            try database.run(
+                "DELETE FROM refused_photos WHERE local_id = ?1 AND NOT EXISTS (SELECT 1 FROM uploads WHERE local_id = ?1 AND state <> ?2)",
+                [upload.localId, Upload.State.uploaded.rawValue]
+            )
+        }
+        tellWatchers(upload.localId)
+    }
+
+    /// Returns whether it's the first time for the photo since all of it was last uploaded.
+    func refuse(_ upload: Upload) throws -> Bool {
+        let isFirst = try !database.query("INSERT OR IGNORE INTO refused_photos VALUES (?) RETURNING 1", [upload.localId]) { _ in }.isEmpty
+        try move(upload.id, to: .failed)
+        return isFirst
     }
 
     /// Leaves out photos that aren't in the queue.
