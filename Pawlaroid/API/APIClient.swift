@@ -82,10 +82,7 @@ struct APIClient: ServerAPI {
             } catch {
                 throw APIError.notPawlaroid
             }
-        case 401: throw APIError.unauthorized(serverMessage(in: data))
-        case 429: throw APIError.rateLimited(serverMessage(in: data))
-        case 400..<500: throw APIError.rejected(serverMessage(in: data))
-        default: throw APIError.server(serverMessage(in: data))
+        default: throw refusal(status: status, data: data)
         }
     }
 
@@ -104,9 +101,16 @@ struct APIClient: ServerAPI {
         }
     }
 
-    private func serverMessage(in data: Data) -> String? {
-        struct Body: Decodable { let error: String }
-        let text = (try? JSONDecoder().decode(Body.self, from: data))?.error.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text?.isEmpty == false ? text : nil
+    private func refusal(status: Int, data: Data) -> APIError {
+        struct Body: Decodable { let error: String?, code: String? }
+        let body = try? JSONDecoder().decode(Body.self, from: data)
+        let trimmed = body?.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = trimmed?.isEmpty == false ? trimmed : nil
+        return switch status {
+        case 401: .unauthorized(text)
+        case 429: .rateLimited(text)
+        case 400..<500: .rejected(text, status: status, code: body?.code)
+        default: .server(text, status: status, code: body?.code)
+        }
     }
 }
