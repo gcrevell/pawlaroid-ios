@@ -5,6 +5,28 @@ protocol PhotoLibrary: Sendable {
 
     /// The newest comes first, and photos with no date last. Without settings, hidden photos and extra burst frames are left out.
     func photos(for settings: BackupSettings?) -> FetchedPhotos
+
+    /// PhotoKit's own answer for each photo. Use `cloudIds(of:)`, since asking for many at once can take minutes.
+    func cloudIdMappings(of localIds: [String]) -> [String: Result<String, any Error>]
+}
+
+extension PhotoLibrary {
+    /// Nil for a photo that has no cloud ID, which the server knows by its local ID. Leaves out a photo whose lookup failed,
+    /// because backing it up without its cloud ID would make a duplicate.
+    @concurrent func cloudIds(of localIds: [String], batchSize: Int = 500) async throws -> [String: String?] {
+        var cloudIds: [String: String?] = [:]
+        for start in stride(from: 0, to: localIds.count, by: batchSize) {
+            try Task.checkCancellation()
+            for (localId, mapping) in cloudIdMappings(of: Array(localIds[start...].prefix(batchSize))) {
+                switch mapping {
+                case .success(let cloudId): cloudIds[localId] = .some(cloudId)
+                case .failure(PHPhotosError.identifierNotFound): cloudIds[localId] = .some(nil)
+                case .failure: break
+                }
+            }
+        }
+        return cloudIds
+    }
 }
 
 struct LibraryPhoto: Equatable, Sendable {
@@ -28,6 +50,10 @@ struct DevicePhotoLibrary: PhotoLibrary {
 
     func photos(for settings: BackupSettings?) -> FetchedPhotos {
         FetchedPhotos(assets: PHAsset.fetchAssets(with: Self.options(for: settings)))
+    }
+
+    func cloudIdMappings(of localIds: [String]) -> [String: Result<String, any Error>] {
+        PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: localIds).mapValues { $0.map(\.archivalStringValue) }
     }
 
     static func options(for settings: BackupSettings?) -> PHFetchOptions {

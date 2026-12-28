@@ -32,14 +32,14 @@ enum PhotoStatus: CaseIterable, Sendable {
 
 struct PhotoStatusLookup: Sendable {
     let store: BackupStore
-    var cloudIds: @Sendable ([String]) -> [String: String?] = Self.cloudIds
+    var cloudIds: @Sendable ([String]) async throws -> [String: String?] = { try await DevicePhotoLibrary().cloudIds(of: $0) }
     var availableTypes: @Sendable (PHAsset) -> Set<PHAssetResourceType> = { Set(PHAssetResource.assetResources(for: $0).map(\.type)) }
 
     /// By local ID, and nil until the settings load for a photo they decide. Leaves out a photo whose lookup failed.
     @concurrent func statuses(of photos: [PHAsset], settings: BackupSettings?) async throws -> [String: PhotoStatus?] {
         let uploads = try await store.uploadStates(localIds: photos.map(\.localIdentifier))
         let settled = photos.map(\.localIdentifier).filter { [nil, .uploaded].contains(uploads[$0]) }
-        let cloudIds = settled.isEmpty ? [:] : cloudIds(settled)
+        let cloudIds = settled.isEmpty ? [:] : try await cloudIds(settled)
         let stored = try await store.assets(cloudIds: cloudIds.values.compactMap(\.self), localIds: settled)
 
         var statuses: [String: PhotoStatus?] = [:]
@@ -74,19 +74,6 @@ struct PhotoStatusLookup: Sendable {
         }, calendar: .current)
         let unknown = localIds.filter { uploads[$0] == nil && !stored.contains($0) && !knownCloudIds.keys.contains($0) }
         return (timeline, cloudIdsLeft.isEmpty ? [] : unknown)
-    }
-
-    @concurrent func lookUpCloudIds(of localIds: [String]) async -> [String: String?] { cloudIds(localIds) }
-
-    /// Nil for a photo that has no cloud ID. Leaves out a photo whose lookup failed.
-    private static func cloudIds(of localIds: [String]) -> [String: String?] {
-        PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: localIds).compactMapValues { result in
-            switch result {
-            case .success(let id): .some(id.archivalStringValue)
-            case .failure(PHPhotosError.identifierNotFound): .some(nil)
-            case .failure: nil
-            }
-        }
     }
 }
 

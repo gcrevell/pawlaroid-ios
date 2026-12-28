@@ -63,7 +63,7 @@ final class PhotoStatuses {
             show(timeline)
             if unknown.isEmpty, photos() === shown { return }
             let chunk = Array(unknown.prefix(500))
-            let found = await latest.lookup.lookUpCloudIds(of: chunk)
+            guard let found = try? await latest.lookup.cloudIds(chunk) else { return }
             for localId in chunk { cloudIds.updateValue(found[localId] ?? nil, forKey: localId) }
             if Task.isCancelled { return }
         }
