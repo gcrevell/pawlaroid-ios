@@ -28,6 +28,11 @@ final class Backup {
     private var isShort = false
     private var soon: Task<Void, Never>?
     private var callersWaiting = 0
+    private static let usualPatience = Duration.seconds(60)
+    /// How long nothing can be sent before iOS gets the files again.
+    private var patience = usualPatience
+    private var wasLost = false
+    private var wasTriedAgain = false
 
     init(
         store: BackupStore, library: any PhotoLibrary, exporter: any PhotoExporter,
@@ -51,6 +56,7 @@ final class Backup {
         self.session = session
         isRunning = true
         problem = nil
+        wasTriedAgain = false
         let pass = BackupPass(library: library, exporter: exporter, api: api, store: store, uploads: uploads)
         last = Task { [last] in
             await last?.value
@@ -98,7 +104,6 @@ final class Backup {
 
     /// While the server is away, iOS tries the files again without telling the app. This asks the server too, until the task is canceled.
     func watchServer(every interval: Duration = .seconds(10)) async {
-        var isBack = false
         while (try? await Task.sleep(for: interval)) != nil {
             let isWaiting = (try? await store.waitingExports().isEmpty) == false
             guard isWaiting || problem == .notReachable, let session, let api = makeAPI(session) else { continue }
@@ -107,13 +112,22 @@ final class Backup {
             if Task.isCancelled || self.session != session { continue }
             if isLost {
                 problem = .notReachable
-            } else if problem == .notReachable {
+                (wasLost, wasTriedAgain, patience) = (true, false, interval)
+                continue
+            }
+            if wasLost {
+                wasLost = false
+                try? await uploads.endWaits()
+            } else if isWaiting, await uploads.idleTime >= patience {
+                // The server can need longer than this to answer for a large file, so each time gives it longer.
+                patience = max(Self.usualPatience, patience * 2)
+                try? await uploads.startOver()
+            }
+            // The server can answer this and still fail the backup, which would then never stop starting.
+            if problem == .notReachable, !wasTriedAgain {
                 problem = nil
-                isBack = true
                 goOn()
-            } else if isBack {
-                isBack = false
-                if await !uploads.isSending(within: interval) { try? await uploads.startOver() }
+                wasTriedAgain = true
             }
         }
     }
@@ -153,6 +167,7 @@ final class Backup {
     }
 
     private func finished(_ upload: FinishedUpload) async {
+        if upload.status.map({ 200...201 ~= $0 }) == true, !upload.isLostServer { patience = Self.usualPatience }
         if upload.isLostServer, problem != .outOfSpace, problem != .signedOut { problem = .notReachable }
         switch try? await UploadAnswers(store: store, exporter: exporter).handle(upload) {
         case .stored where problem == .notReachable:

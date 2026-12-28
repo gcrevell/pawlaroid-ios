@@ -34,7 +34,7 @@ actor UploadSession {
     private var needsStart = false
     /// By task, so the store is read once for a task and not each time some of it is sent.
     private var sending: [Int: Upload] = [:]
-    private var lastSent: ContinuousClock.Instant?
+    private var lastMove = ContinuousClock.now
 
     init(
         store: BackupStore, sessionStore: any SessionStore, configuration: URLSessionConfiguration = UploadSession.background,
@@ -81,13 +81,19 @@ actor UploadSession {
     /// Hands iOS the files it has again. After a lost connection it waits longer before each try, for minutes or hours.
     func startOver() async throws {
         try await afterLastChange {
-            if $0.isStopped { return }
             try await $0.store.requeue($0.cancelStrayTasks(for: nil))
             try await $0.handOver()
         }
     }
 
-    func isSending(within time: Duration) -> Bool { lastSent.map { .now - $0 < time } ?? false }
+    /// Sends the files that wait for their next try now.
+    func endWaits() async throws {
+        try await store.endWaits()
+        try await start()
+    }
+
+    /// Since iOS last got a file, sent some of one or finished one.
+    var idleTime: Duration { .now - lastMove }
 
     private func afterLastChange(_ change: @escaping @Sendable (isolated UploadSession) async throws -> Void) async throws {
         let task = Task { [lastChange] in
@@ -128,6 +134,7 @@ actor UploadSession {
             task.taskDescription = String(upload.id)
             newTasks[upload.id] = task.taskIdentifier
             task.resume()
+            lastMove = .now
         }
         nextTry?.cancel()
         guard !isStopped, let date = try await store.nextTryAt() else { return }
@@ -156,11 +163,12 @@ actor UploadSession {
     private func handle(_ event: UploadDelegate.Event) async {
         switch event {
         case .sent(let task, let bytes):
-            lastSent = .now
+            lastMove = .now
             let id = task.taskIdentifier
             if sending[id] == nil { sending[id] = try? await upload(for: task) }
             if let upload = sending[id] { await sent(upload, bytes) }
         case .finished(let task, let body, let error):
+            lastMove = .now
             sending[task.taskIdentifier] = nil
             try? await finish(task, body, error)
             let isLast = delegate.unhandled.withLock {
