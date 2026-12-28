@@ -19,11 +19,11 @@ struct NumberSetting: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .foregroundStyle(Color.textSecondary)
+                        .foregroundStyle(SettingText(color: .textSecondary))
                         .frame(minHeight: 44)
                         .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.setting)
                 .accessibilityLabel("Type \(setting.name)")
                 .accessibilityValue(setting.shownValue)
                 Stepper(setting.name, onIncrement: step(to: setting.numberAbove), onDecrement: step(to: setting.numberBelow))
