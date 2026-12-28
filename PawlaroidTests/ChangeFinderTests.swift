@@ -226,8 +226,8 @@ final class ChangeFinderTests {
     }
 }
 
-/// The finder never calls it twice at once.
-private final class FakeLibrary: PhotoLibrary, @unchecked Sendable {
+/// A backup never calls it twice at once.
+final class FakeLibrary: PhotoLibrary, @unchecked Sendable {
     var photos: [LibraryPhoto] = []
     /// A photo that isn't in here has one file, its picture.
     var fileTypes: [String: Set<PHAssetResourceType>] = [:]
@@ -246,6 +246,8 @@ private final class FakeLibrary: PhotoLibrary, @unchecked Sendable {
         askedForTypes += localIds
         return Dictionary(uniqueKeysWithValues: localIds.map { ($0, fileTypes[$0] ?? [.photo]) })
     }
+
+    func asset(_ localId: String) -> PHAsset? { photos.contains { $0.localId == localId } ? FakeAsset(localId) : nil }
 }
 
 private final class FakeAssetAPI: AssetAPI, @unchecked Sendable {

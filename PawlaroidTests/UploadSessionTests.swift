@@ -7,7 +7,7 @@ import Testing
 final class UploadSessionTests {
     let folder = URL.temporaryDirectory.appending(path: "UploadSessionTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     let store: BackupStore
-    private let sessionStore = FakeSessionStore()
+    private let sessionStore = FakeUploadSessionStore()
     let finished: AsyncStream<FinishedUpload>
     private let report: AsyncStream<FinishedUpload>.Continuation
 
@@ -392,7 +392,7 @@ private extension URLSessionTask {
     var isCanceled: Bool { (error as? URLError)?.code == .cancelled }
 }
 
-private final class FakeSessionStore: SessionStore {
+final class FakeUploadSessionStore: SessionStore {
     let session = Mutex<SavedSession?>(
         SavedSession(origin: "http://192.168.1.20:7875", token: "new", username: "alex", deviceId: 1, deviceName: "iPhone")
     )
