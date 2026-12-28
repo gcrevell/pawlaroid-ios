@@ -65,6 +65,8 @@ final class PreparePhotoTests {
         #expect(try await prepare([.photo: "still", .pairedVideo: "video"], api: FakeAssetAPI(failure: tooLarge)) == .failed)
 
         #expect(try await state() == .failed)
+        let failed = try await store.uploads(localIds: [photo.localIdentifier])[photo.localIdentifier]
+        #expect(failed?.map(\.file.modifiedAt) == [photo.modificationDate, photo.modificationDate])
         #expect(exports() == [])
         #expect(try await indexed() == nil)
 

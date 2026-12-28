@@ -172,14 +172,15 @@ final class ChangeFinderTests {
         library.fileTypes["a"] = [.photo, .pairedVideo]
         #expect(try await find() == ["a"])
         _ = try await store.add([
-            Upload.File(takenAt: nil, assetId: nil, type: "photo", sha256: "aa", size: 1, export: "photo"),
-            Upload.File(takenAt: nil, assetId: nil, type: "pairedVideo", sha256: "bb", size: 11, export: "video"),
+            Upload.File(takenAt: nil, modifiedAt: Self.modified, assetId: nil, type: "photo", sha256: "aa", size: 1, export: "photo"),
+            Upload.File(takenAt: nil, modifiedAt: Self.modified, assetId: nil, type: "pairedVideo", sha256: "bb", size: 11, export: "video"),
         ], for: "a", as: .failed)
 
         #expect(try await find(BackupSettings(off: [], maxFileSize: 10)) == [])
         #expect(try await find(BackupSettings(off: [], maxFileSize: 11)) == ["a"])
         #expect(try await find(BackupSettings(off: [.livePhotoVideos], maxFileSize: 10)) == ["a"])
         library.photos = [photo("a", modifiedAt: Self.modified + 60)]
+        #expect(try await find(BackupSettings(off: [], maxFileSize: 10)) == ["a"])
         #expect(try await find(BackupSettings(off: [], maxFileSize: 10)) == ["a"])
     }
 

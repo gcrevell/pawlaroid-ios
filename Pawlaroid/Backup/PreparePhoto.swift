@@ -41,6 +41,7 @@ struct PreparePhoto: Sendable {
         }
 
         let photo = AssetDescription(asset, cloudId: cloudId, files: files.map(\.description))
+        let file = { Upload.File($0, takenAt: photo.takenAt, modifiedAt: asset.modificationDate, assetId: $1) }
         try await store.startDescribing(localId)
         let answer: DeclaredAsset?
         do {
@@ -50,7 +51,7 @@ struct PreparePhoto: Sendable {
         }
         guard let declared = answer else {
             exporter.delete(unneeded)
-            unneeded = try await store.add(files.map { Upload.File($0, takenAt: photo.takenAt, assetId: nil) }, for: localId, as: .failed)
+            unneeded = try await store.add(files.map { file($0, nil) }, for: localId, as: .failed)
             return .failed
         }
         try Task.checkCancellation()
@@ -58,7 +59,7 @@ struct PreparePhoto: Sendable {
         let isMissing = { (file: AssetDescription.File) in declared.missing.contains(.init(type: file.type, sha256: file.sha256)) }
         let missing = files.filter { isMissing($0.description) }
         let replaced = try await store.add(
-            missing.map { Upload.File($0, takenAt: photo.takenAt, assetId: declared.id) },
+            missing.map { file($0, declared.id) },
             for: localId,
             indexing: StoredAsset(
                 id: declared.id, cloudId: cloudId, localId: localId, modifiedAt: photo.modifiedAt,
@@ -71,9 +72,9 @@ struct PreparePhoto: Sendable {
 }
 
 private extension Upload.File {
-    init(_ file: ExportedFile, takenAt: Date?, assetId: Int?) {
+    init(_ file: ExportedFile, takenAt: Date?, modifiedAt: Date?, assetId: Int?) {
         self.init(
-            takenAt: takenAt, assetId: assetId, type: file.description.type.rawValue,
+            takenAt: takenAt, modifiedAt: modifiedAt, assetId: assetId, type: file.description.type.rawValue,
             sha256: file.description.sha256, size: file.description.size, export: file.export
         )
     }

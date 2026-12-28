@@ -124,6 +124,16 @@ final class PhotoStatusTests {
         #expect(asked.withLock { $0 } == ["new", "new"])
     }
 
+    @Test("What's remembered of a photo's files is used until the photo changes", arguments: [(0.0, PhotoStatus.uploaded), (-60, .queued)])
+    func rememberedFiles(earlier: TimeInterval, expected: PhotoStatus) async throws {
+        let store = try BackupStore(folder: folder)
+        try await store.update([stored(1, cloudId: nil, localId: "a")])
+        try await store.remember([KnownPhoto(localId: "a", cloudId: nil, modifiedAt: FakePhoto.modified + earlier, fileTypes: [.photo])])
+        let lookup = PhotoStatusLookup(store: store, cloudIds: { _ in ["a": nil] }, availableTypes: { _ in [.photo, .adjustmentData] })
+
+        #expect(try await lookup.statuses(of: [FakePhoto("a")], settings: BackupSettings(off: [])) == ["a": expected])
+    }
+
     @Test("The percentage counts all of a photo's bytes, so its larger file moves it more, and rounds down")
     @MainActor func percentOfTwoFiles() async throws {
         let store = try BackupStore(folder: folder)

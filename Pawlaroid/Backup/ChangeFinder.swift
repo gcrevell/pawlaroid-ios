@@ -19,8 +19,7 @@ struct ChangeFinder: Sendable {
     }
 
     private func changes(in photos: [LibraryPhoto], _ rules: BackupRules) async throws -> [KnownPhoto] {
-        let before = try await store.knownPhotos(localIds: photos.map(\.localId))
-        let known = try await lookUp(photos, before)
+        let known = try await lookUp(photos)
         let localIds = known.map(\.localId)
         let uploads = try await store.uploads(localIds: localIds)
         let cutOff = try await store.cutOffPhotos(localIds: localIds)
@@ -30,8 +29,10 @@ struct ChangeFinder: Sendable {
                 let files = rules.storedTypes(from: photo.fileTypes)
                 let uploads = uploads[photo.localId] ?? []
                 let failed = uploads.filter { $0.state == .failed }
-                let isTooLarge = failed.contains { files.contains($0.file.type) && $0.file.size > rules.settings.maxFileSizeBytes }
-                if isTooLarge, before[photo.localId]?.modifiedAt == photo.modifiedAt { return false }
+                let isStillTooLarge = failed.contains {
+                    $0.file.size > rules.settings.maxFileSizeBytes && $0.file.modifiedAt == photo.modifiedAt && files.contains($0.file.type)
+                }
+                if isStillTooLarge { return false }
                 // The server gives an edit it's still missing the same type and date as the last one, so only the phone knows about it.
                 if cutOff.contains(photo.localId) || !failed.isEmpty { return true }
                 guard !files.isEmpty else { return false }
@@ -52,8 +53,9 @@ struct ChangeFinder: Sendable {
 
     /// Asks PhotoKit only about new and changed photos, and those with no cloud ID, which get one when iCloud Photos is turned on.
     /// Leaves out a photo whose cloud ID lookup failed.
-    private func lookUp(_ photos: [LibraryPhoto], _ before: [String: KnownPhoto]) async throws -> [KnownPhoto] {
+    private func lookUp(_ photos: [LibraryPhoto]) async throws -> [KnownPhoto] {
         let localIds = photos.map(\.localId)
+        let before = try await store.knownPhotos(localIds: localIds)
         let changed = photos.filter { photo in before[photo.localId].map { $0.modifiedAt != photo.modifiedAt } ?? true }
         let fileTypes = library.fileTypes(of: changed.map(\.localId))
         let changedIds = Set(changed.map(\.localId))
