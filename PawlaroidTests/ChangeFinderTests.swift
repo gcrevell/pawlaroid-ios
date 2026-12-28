@@ -166,6 +166,19 @@ final class ChangeFinderTests {
         #expect(try await find() == ["a"])
     }
 
+    @Test("A photo cut off after the server heard about it comes back until its files are queued, even when the server has an earlier edit")
+    func cutOff() async throws {
+        library.photos = [photo("a"), photo("b")]
+        api.assets = [stored("a"), stored("b")]
+        try await store.startDescribing("a")
+
+        #expect(try await find() == ["a"])
+        #expect(try await find() == ["a"])
+
+        _ = try await store.add([], for: "a")
+        #expect(try await find() == [])
+    }
+
     private func queue(_ type: String) async throws -> Upload {
         let file = Upload.File(takenAt: nil, assetId: 1, type: type, sha256: "aa", size: 1, export: "export")
         _ = try await store.add([file], for: "a", indexing: stored("a"))

@@ -37,6 +37,7 @@ struct PreparePhoto: Sendable {
         }
 
         let photo = AssetDescription(asset, cloudId: cloudId, files: files.map(\.description))
+        try await store.startDescribing(localId)
         let answer: DeclaredAsset?
         do {
             answer = photo.files.contains { $0.size == 0 } ? nil : try await api.declare(photo)
