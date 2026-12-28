@@ -475,6 +475,10 @@ final class AppModel {
         if case .signedIn(let session) = phase { backup?.start(for: session) }
     }
 
+    func libraryChanged() {
+        if case .signedIn(let session) = phase { backup?.startSoon(for: session) }
+    }
+
     private func endSession(_ session: SavedSession) {
         backup?.signOut()
         try? sessionStore.delete()

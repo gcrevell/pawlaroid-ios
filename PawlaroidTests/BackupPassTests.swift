@@ -112,7 +112,7 @@ final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable
     var settingsFailure: APIError?
     var duringSettings: @MainActor () async throws -> Void = {}
     /// Gets the photo's local ID.
-    var duringExport: @MainActor (String) -> Void = { _ in }
+    var duringExport: @MainActor (String) async -> Void = { _ in }
     let folder = URL.temporaryDirectory.appending(path: "FakePhone-\(UUID().uuidString)", directoryHint: .isDirectory)
     private let log = Mutex<[String]>([])
 

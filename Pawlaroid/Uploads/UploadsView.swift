@@ -58,6 +58,9 @@ struct UploadsView: View {
             guard photoAccess.canSeePhotos else { return photos = nil }
             await GridPhotos.follow(for: settings?.settings) { if !Task.isCancelled { photos = $0 } }
         }
+        .onChange(of: photos?.id) { old, _ in
+            if old != nil { model.libraryChanged() }
+        }
         .task(id: settings?.settings) {
             if let store, let progress { await statuses.follow(PhotoStatusLookup(store: store), settings: settings?.settings, progress: progress) }
         }

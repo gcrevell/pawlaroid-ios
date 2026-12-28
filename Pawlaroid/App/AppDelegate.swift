@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) lazy var store = try? BackupStore()
     let progress = UploadProgress()
     private(set) lazy var model = AppModel(sessionStore: KeychainSessionStore(), backup: backup)
+    private(set) lazy var background = BackgroundBackup(model: model)
     private lazy var backup = store.map { [progress] store in
         Backup(
             store: store, library: DevicePhotoLibrary(), exporter: AssetExporter(folder: store.exports),
@@ -16,6 +17,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 }
             }
         )
+    }
+
+    func application(
+        _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        background.register()
+        return true
     }
 
     func application(

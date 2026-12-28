@@ -9,6 +9,17 @@ struct BackupPass: Sendable {
     let uploads: UploadSession
     /// It stops preparing photos while this much waits to upload, so that exports don't fill the phone.
     var maxWaiting = (files: 100, bytes: 2_000_000_000)
+    private var endsWhenFull = false
+
+    private struct Full: Error {}
+
+    /// For when iOS gives the app only a few seconds. It ends at a limit instead of waiting.
+    var shortened: BackupPass {
+        var pass = self
+        pass.maxWaiting.files = 10
+        pass.endsWhenFull = true
+        return pass
+    }
 
     /// Skips a photo that fails, which the next backup finds again. Throws when the others would fail too.
     @concurrent func run() async throws {
@@ -17,7 +28,7 @@ struct BackupPass: Sendable {
         let settings = try await api.settings()
         try await FullSync(api: api, store: store).runIfDue(every: settings.fullSyncDays)
         let preparePhoto = PreparePhoto(exporter: exporter, api: api, store: store)
-        try await ChangeFinder(library: library, api: api, store: store).find(settings) { photos in
+        let backUp = { @Sendable (photos: [KnownPhoto]) in
             for photo in photos {
                 try await waitForRoom()
                 guard let asset = library.asset(photo.localId) else { continue }
@@ -27,6 +38,9 @@ struct BackupPass: Sendable {
                 } catch where !endsBackup(error) {}
             }
         }
+        do {
+            try await ChangeFinder(library: library, api: api, store: store).find(settings, found: backUp)
+        } catch is Full {}
     }
 
     /// An export is left behind when the app is closed before its file is queued.
@@ -41,6 +55,7 @@ struct BackupPass: Sendable {
             try Task.checkCancellation()
             let sizes = try await store.waitingExports().values
             if sizes.count < maxWaiting.files, sizes.reduce(0, +) < maxWaiting.bytes { return }
+            if endsWhenFull { throw Full() }
             _ = await changes.next()
         }
     }

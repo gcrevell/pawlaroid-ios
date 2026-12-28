@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import Observation
 
@@ -16,6 +17,7 @@ final class Backup {
     private let library: any PhotoLibrary
     private let exporter: any PhotoExporter
     private let makeAPI: (SavedSession) -> (any AssetAPI & SettingsAPI)?
+    private let cancelBackgroundTasks: () -> Void
     private let makeUploads: (@escaping @Sendable (FinishedUpload) async -> Void) -> UploadSession
     @ObservationIgnored private(set) lazy var uploads = makeUploads { [weak self] in await self?.finished($0) }
 
@@ -23,16 +25,22 @@ final class Backup {
     private var last: Task<Void, Never>?
     private var needsAnotherPass = false
     private var wasStartedAgain = false
+    private var isShort = false
+    private var soon: Task<Void, Never>?
 
     init(
         store: BackupStore, library: any PhotoLibrary, exporter: any PhotoExporter,
         makeAPI: @escaping (SavedSession) -> (any AssetAPI & SettingsAPI)?,
+        cancelBackgroundTasks: @escaping () -> Void = { BGTaskScheduler.shared.cancelAllTaskRequests() },
         makeUploads: @escaping (@escaping @Sendable (FinishedUpload) async -> Void) -> UploadSession
     ) {
         (self.store, self.library, self.exporter, self.makeAPI, self.makeUploads) = (store, library, exporter, makeAPI, makeUploads)
+        self.cancelBackgroundTasks = cancelBackgroundTasks
     }
 
-    func start(for session: SavedSession) {
+    /// A short one queues only a few files, and ends instead of waiting for them to upload.
+    func start(for session: SavedSession, isShort: Bool = false) {
+        if !isRunning || !isShort { self.isShort = isShort }
         if isRunning {
             // It has listed the library already, and may be about to hear that iOS cut off its request while the app was suspended.
             wasStartedAgain = true
@@ -47,7 +55,7 @@ final class Backup {
             await last?.value
             repeat {
                 (needsAnotherPass, wasStartedAgain) = (false, false)
-                let problem = await self.problem(running: pass)
+                let problem = await self.problem(running: self.isShort ? pass.shortened : pass)
                 if Task.isCancelled { return }
                 self.problem = problem
             } while needsAnotherPass || wasStartedAgain
@@ -55,8 +63,33 @@ final class Backup {
         }
     }
 
+    /// Starts one backup for all the changes to the library in the next moment.
+    func startSoon(for session: SavedSession, after delay: Duration = .seconds(2)) {
+        guard soon == nil else { return }
+        soon = Task {
+            try? await Task.sleep(for: delay)
+            if Task.isCancelled { return }
+            soon = nil
+            start(for: session)
+        }
+    }
+
+    /// Returns once the backup is done. Canceling the task it's called in ends the backup, but not the uploads iOS has.
+    func run(for session: SavedSession, isShort: Bool) async {
+        start(for: session, isShort: isShort)
+        let run = last
+        await withTaskCancellationHandler { await run?.value } onCancel: { Task { @MainActor in self.end(run) } }
+    }
+
+    private func end(_ run: Task<Void, Never>?) {
+        guard isRunning, last == run else { return }
+        isRunning = false
+        run?.cancel()
+    }
+
     /// Leaves nothing of the account's backup on the phone. The next `start` waits for that.
     func signOut() {
+        cancelBackgroundTasks()
         stop(nil)
         last = Task { [last, store] in
             await last?.value
@@ -68,6 +101,8 @@ final class Backup {
         self.problem = problem
         session = nil
         isRunning = false
+        soon?.cancel()
+        soon = nil
         last?.cancel()
         last = Task { [last, uploads] in
             try? await uploads.stop()
