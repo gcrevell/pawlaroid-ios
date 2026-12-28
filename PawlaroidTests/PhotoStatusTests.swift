@@ -123,6 +123,81 @@ final class PhotoStatusTests {
         #expect(asked.withLock { $0 } == ["new", "new"])
     }
 
+    @Test("The percentage counts all of a photo's bytes, so its larger file moves it more, and rounds down")
+    @MainActor func percentOfTwoFiles() async throws {
+        let store = try BackupStore(folder: folder)
+        let (still, video) = try await uploadLivePhoto(in: store)
+        let progress = UploadProgress()
+        #expect(try await percent(in: store, progress) == 0)
+
+        progress.record(still, bytes: 100)
+        #expect(try await percent(in: store, progress) == 10)
+        progress.record(video, bytes: 450)
+        #expect(try await percent(in: store, progress) == 55)
+        progress.record(video, bytes: 899)
+        #expect(try await percent(in: store, progress) == 99)
+    }
+
+    @Test("A file that starts over counts from zero, and its photo's other file keeps its bytes")
+    @MainActor func percentAfterRetry() async throws {
+        let store = try BackupStore(folder: folder)
+        let (still, video) = try await uploadLivePhoto(in: store)
+        let progress = UploadProgress()
+        progress.record(still, bytes: 100)
+        progress.record(video, bytes: 450)
+
+        try await store.move(video.id, to: .queued)
+        #expect(try await percent(in: store, progress) == 10)
+        try await store.move(video.id, to: .uploading)
+        #expect(try await percent(in: store, progress) == 10)
+
+        let again = try #require(try await store.upload(video.id))
+        progress.record(again, bytes: 90)
+        #expect(try await percent(in: store, progress) == 19)
+    }
+
+    @Test("A photo that's fully sent says 100% and isn't Uploaded until the server answers for every file")
+    @MainActor func percentBeforeAnswer() async throws {
+        let store = try BackupStore(folder: folder)
+        let (still, video) = try await uploadLivePhoto(in: store)
+        let progress = UploadProgress()
+        progress.record(still, bytes: 100)
+        progress.record(video, bytes: 900)
+        #expect(try await percent(in: store, progress) == 100)
+        #expect(try await store.uploadStates(localIds: ["live"]) == ["live": .uploading])
+
+        try await store.move(still.id, to: .uploaded)
+        progress.forget(still)
+        #expect(try await percent(in: store, progress) == 100)
+        #expect(try await store.uploadStates(localIds: ["live"]) == ["live": .uploading])
+
+        try await store.move(video.id, to: .uploaded)
+        #expect(try await store.uploadStates(localIds: ["live"]) == ["live": .uploaded])
+    }
+
+    @Test("A file that's already uploaded counts in full")
+    @MainActor func percentWithStoredFile() async throws {
+        let store = try BackupStore(folder: folder)
+        let (still, video) = try await uploadLivePhoto(in: store)
+        try await store.move(still.id, to: .uploaded)
+        let progress = UploadProgress()
+        #expect(try await percent(in: store, progress) == 10)
+        progress.record(video, bytes: 450)
+        #expect(try await percent(in: store, progress) == 55)
+    }
+
+    /// The still is 100 bytes and the video 900.
+    @MainActor private func uploadLivePhoto(in store: BackupStore) async throws -> (still: Upload, video: Upload) {
+        _ = try await store.add([file("still", size: 100), file("video", size: 900)], for: "live")
+        for upload in try await store.nextUploads(limit: 2) { try await store.move(upload.id, to: .uploading) }
+        let uploads = try await store.uploading()
+        return (try #require(uploads.first { $0.file.size == 100 }), try #require(uploads.first { $0.file.size == 900 }))
+    }
+
+    @MainActor private func percent(in store: BackupStore, _ progress: UploadProgress) async throws -> Int {
+        progress.percent(of: try #require(try await store.uploads(localIds: ["live"])["live"]))
+    }
+
     private func status(
         _ subtypes: PHAssetMediaSubtype = [], upload: Upload.State? = nil, stored types: [String]? = nil, storedAt: Date? = FakePhoto.modified,
         files: Set<PHAssetResourceType> = [.photo], settings: BackupSettings? = BackupSettings(off: [])
@@ -138,8 +213,8 @@ final class PhotoStatusTests {
         StoredAsset(id: id, cloudId: cloudId, localId: localId, modifiedAt: modifiedAt, files: files.map { .init(type: $0, sha256: "aa") })
     }
 
-    private func file(_ sha256: String) -> Upload.File {
-        Upload.File(takenAt: nil, assetId: 7, type: "photo", sha256: sha256, size: 1, export: sha256)
+    private func file(_ sha256: String, size: Int = 1) -> Upload.File {
+        Upload.File(takenAt: nil, assetId: 7, type: "photo", sha256: sha256, size: size, export: sha256)
     }
 
     private func lookup(in store: BackupStore, cloudIds: [String: String?] = [:]) -> PhotoStatusLookup {
