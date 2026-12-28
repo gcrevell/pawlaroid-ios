@@ -8,6 +8,7 @@ final class PhotoStatusesTests {
     private let folder = URL.temporaryDirectory.appending(path: "PhotoStatusesTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     private let store: BackupStore
     private let statuses = PhotoStatuses()
+    private let progress = UploadProgress()
     private let asked = Mutex<[[String]]>([])
     private let unanswered = Mutex<Set<String>>([])
     private let beach = PhotoCell(), dog = PhotoCell()
@@ -121,7 +122,62 @@ final class PhotoStatusesTests {
         #expect(asked.withLock { $0.count } < 50)
     }
 
-    private let file = Upload.File(takenAt: nil, assetId: 7, type: "photo", sha256: "aa", size: 1, export: "export")
+    @Test("Bytes sent reach the photo's cell without reading the store, and the check waits for the answer", .timeLimit(.minutes(1)))
+    func bytesSent() async throws {
+        _ = try await store.add([file], for: "beach")
+        let id = try #require(try await store.nextUploads(limit: 1).first?.id)
+        try await store.move(id, to: .uploading)
+        follow()
+        try await until { self.beach.percent == 0 && self.dog.status == .queued }
+        let upload = try #require(try await store.upload(id))
+        let database = try SQLiteDatabase(file: folder.appending(path: "backup.sqlite"))
+        try database.run("ALTER TABLE uploads RENAME TO away")
+
+        for bytes in [429, 1000] {
+            progress.record(upload, bytes: bytes)
+            try await until { self.beach.percent == bytes / 10 }
+        }
+        #expect(beach.accessibilityValue == "uploading, 100%")
+        #expect(dog.accessibilityValue == "queued")
+
+        try database.run("ALTER TABLE away RENAME TO uploads")
+        try await store.move(id, to: .uploaded)
+        progress.forget(upload)
+        while beach.status == .uploading {
+            #expect(beach.percent == 100)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(beach.accessibilityValue == "uploaded")
+    }
+
+    @Test("A finished file's photo stays at 100% until the lookup ends, even when it finished with the page hidden", .timeLimit(.minutes(1)), arguments: [false, true])
+    func slowLookup(isHidden: Bool) async throws {
+        _ = try await store.add([file], for: "beach")
+        let id = try #require(try await store.nextUploads(limit: 1).first?.id)
+        try await store.move(id, to: .uploading)
+        let answer = DispatchSemaphore(value: 0)
+        follow { answer.wait() }
+        answer.signal()
+        let upload = try #require(try await store.upload(id))
+        progress.record(upload, bytes: 1000)
+        try await until { self.beach.percent == 100 }
+
+        if isHidden {
+            following?.cancel()
+            await following?.value
+        }
+        try await store.move(id, to: .uploaded)
+        progress.forget(upload)
+        if isHidden { follow { answer.wait() } }
+        try await until { self.asked.withLock { $0.count } == 2 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(beach.accessibilityValue == "uploading, 100%")
+
+        answer.signal()
+        try await until { self.beach.accessibilityValue == "uploaded" }
+    }
+
+    private let file = Upload.File(takenAt: nil, assetId: 7, type: "photo", sha256: "aa", size: 1000, export: "export")
 
     private func follow(whileLookingUp wait: @escaping @Sendable () -> Void = {}) {
         let lookup = PhotoStatusLookup(store: store) { [weak self] ids in
@@ -130,7 +186,7 @@ final class PhotoStatusesTests {
             let unanswered = self?.unanswered.withLock { $0 } ?? []
             return Dictionary(uniqueKeysWithValues: ids.filter { !unanswered.contains($0) }.map { ($0, nil) })
         } availableTypes: { _ in [.photo] }
-        following = Task { [statuses] in await statuses.follow(lookup, settings: BackupSettings(off: [])) }
+        following = Task { [statuses, progress] in await statuses.follow(lookup, settings: BackupSettings(off: []), progress: progress) }
     }
 
     private func until(_ condition: () -> Bool) async throws {

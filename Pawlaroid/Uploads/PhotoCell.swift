@@ -11,14 +11,12 @@ final class PhotoCell: UICollectionViewCell {
         didSet {
             accessibilityLabel = photo.map { LibraryPhoto($0).spokenName }
             length.text = photo.flatMap { $0.mediaType == .video ? Self.length($0.duration) : nil }
+            setNeedsLayout()
         }
     }
-    var status: PhotoStatus? {
-        didSet {
-            badge.status = status
-            accessibilityValue = status?.spokenName
-        }
-    }
+    var status: PhotoStatus? { didSet { if status != oldValue { showStatus() } } }
+    /// Shows only while the photo uploads.
+    var percent: Int? { didSet { if percent != oldValue { showStatus() } } }
     private var latestLoad = 0
     private var cancelLoad: () -> Void = {}
 
@@ -34,6 +32,8 @@ final class PhotoCell: UICollectionViewCell {
         thumbnail.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.addSubview(thumbnail)
         length.textColor = .white
+        length.adjustsFontSizeToFitWidth = true
+        length.minimumScaleFactor = 0.7
         length.layer.shadowOpacity = 0.75
         length.layer.shadowRadius = 2
         length.layer.shadowOffset = .zero
@@ -46,10 +46,13 @@ final class PhotoCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         contentView.layer.cornerRadius = bounds.width < 110 ? 12 : 14
-        let side: CGFloat = hasSmallBadge ? 22 : 26, margin: CGFloat = hasSmallBadge ? 5 : 7
-        badge.frame = CGRect(x: bounds.width - margin - side, y: bounds.height - margin - side, width: side, height: side)
+        let margin: CGFloat = hasSmallBadge ? 5 : 7, size = badge.size(isSmall: hasSmallBadge)
+        badge.frame = CGRect(origin: CGPoint(x: bounds.width - margin - size.width, y: bounds.height - margin - size.height), size: size)
         length.font = .monospacedDigitSystemFont(ofSize: hasSmallBadge ? 11 : 12, weight: .semibold)
-        length.frame = CGRect(x: margin + 2, y: badge.frame.midY - 8, width: badge.frame.minX - margin - 2, height: 16)
+        length.frame = CGRect(x: margin + 2, y: badge.frame.midY - 8, width: badge.frame.minX - margin - 6, height: 16)
+        // A cut-off length reads as a wrong one.
+        let smallest = length.font.withSize(length.font.pointSize * length.minimumScaleFactor)
+        length.isHidden = (length.text ?? "").size(withAttributes: [.font: smallest]).width > length.frame.width
     }
 
     override func prepareForReuse() {
@@ -58,6 +61,14 @@ final class PhotoCell: UICollectionViewCell {
         thumbnail.image = nil
         photo = nil
         status = nil
+        percent = nil
+    }
+
+    private func showStatus() {
+        badge.percent = status == .uploading ? percent : nil
+        badge.status = status
+        accessibilityValue = badge.percent.map { "uploading, \($0)%" } ?? status?.spokenName
+        setNeedsLayout()
     }
 
     /// `load` starts loading a thumbnail, which can arrive more than once, and returns what cancels it.
