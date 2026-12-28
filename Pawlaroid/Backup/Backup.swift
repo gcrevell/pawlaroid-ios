@@ -12,6 +12,8 @@ final class Backup {
 
     private(set) var isRunning = false
     private(set) var problem: Problem?
+    /// Only a backup someone started goes on by itself once the server is back.
+    private(set) var isByHand = false
 
     private let store: BackupStore
     private let library: any PhotoLibrary
@@ -26,7 +28,6 @@ final class Backup {
     private var needsAnotherPass = false
     private var wasStartedAgain = false
     private var isShort = false
-    private var soon: Task<Void, Never>?
     private var callersWaiting = 0
     /// How long nothing can be sent before iOS gets the files again, when that isn't the usual time.
     private var patience: Duration?
@@ -44,8 +45,9 @@ final class Backup {
     }
 
     /// A short one queues only a few files, and ends instead of waiting for them to upload.
-    func start(for session: SavedSession, isShort: Bool = false) {
+    func start(for session: SavedSession, isShort: Bool = false, isByHand: Bool = true) {
         if !isRunning || !isShort { self.isShort = isShort }
+        if !isRunning || isByHand { self.isByHand = isByHand }
         if isRunning {
             // It has listed the library already, and may be about to hear that iOS cut off its request while the app was suspended.
             wasStartedAgain = true
@@ -77,20 +79,9 @@ final class Backup {
         }
     }
 
-    /// Starts one backup for all the changes to the library in the next moment.
-    func startSoon(for session: SavedSession, after delay: Duration = .seconds(2)) {
-        guard soon == nil else { return }
-        soon = Task {
-            try? await Task.sleep(for: delay)
-            if Task.isCancelled { return }
-            soon = nil
-            start(for: session)
-        }
-    }
-
     /// Returns once the backup is done. Canceling every task that waits for it ends the backup, but not the uploads iOS has.
     func run(for session: SavedSession, isShort: Bool) async {
-        start(for: session, isShort: isShort)
+        start(for: session, isShort: isShort, isByHand: false)
         let run = last, (done, end) = AsyncStream.makeStream(of: Void.self)
         Task {
             await run?.value
@@ -135,7 +126,7 @@ final class Backup {
             // The server can answer this and still fail the backup, which would then never stop starting.
             if problem == .notReachable, !wasTriedAgain {
                 problem = nil
-                goOn()
+                if isByHand { goOn() }
                 wasTriedAgain = true
             }
         }
@@ -155,8 +146,6 @@ final class Backup {
         self.problem = problem
         session = nil
         isRunning = false
-        soon?.cancel()
-        soon = nil
         last?.cancel()
         last = Task { [last, uploads] in
             try? await uploads.stop()
@@ -181,7 +170,7 @@ final class Backup {
         switch try? await UploadAnswers(store: store, exporter: exporter).handle(upload) {
         case .stored where problem == .notReachable:
             problem = nil
-            goOn()
+            if isByHand { goOn() }
         case .tryAgain: try? await uploads.start()
         case .prepareAgain:
             goOn()
@@ -193,6 +182,6 @@ final class Backup {
 
     private func goOn() {
         needsAnotherPass = true
-        if !isRunning, let session { start(for: session) }
+        if !isRunning, let session { start(for: session, isByHand: isByHand) }
     }
 }

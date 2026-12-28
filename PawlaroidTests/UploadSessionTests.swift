@@ -254,6 +254,24 @@ final class UploadSessionTests {
         #expect(stub.requests.count == 4)
     }
 
+    @Test("Opening the app queues what iOS lost or swiping canceled, and sends nothing until a start")
+    func reconnected() async throws {
+        let stub = StubServer(failing: .cancelled)
+        let uploads = uploads(to: stub)
+        let swiped = try await add("swiped", as: .uploading)
+        _ = try await add("lost", as: .uploading)
+        _ = try await add("queued")
+        task(in: uploads, id: swiped.id, sha256: "swiped").resume()
+
+        try await uploads.reconnect()
+
+        try await wait { (try? await store.uploading().isEmpty) == true }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(stub.requests.count == 1)
+        try await uploads.start()
+        #expect(Set(await next(3).map(\.upload.localId)) == ["swiped", "lost", "queued"])
+    }
+
     @Test("A start that fails is tried again at the next ending")
     func failedStart() async throws {
         let uploads = uploads(to: StubServer(failing: .cancelled))

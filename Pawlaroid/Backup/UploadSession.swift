@@ -28,6 +28,7 @@ actor UploadSession {
     private var nextTry: Task<Void, any Error>?
     private var isStopped = false
     private var hasMatched = false
+    private var hasStarted = false
     private var account: SavedSession?
     /// The latest task made for each row since the app launched.
     private var newTasks: [Int: Int] = [:]
@@ -53,6 +54,11 @@ actor UploadSession {
 
     deinit {
         session.finishTasksAndInvalidate()
+    }
+
+    /// Finds out what iOS did with its files while the app was closed, and hands it no more of them.
+    func reconnect() async throws {
+        try await afterLastChange { _ = try await $0.matchTasks() }
     }
 
     /// Hands iOS every file whose turn it is, and each of the others when its next try is due.
@@ -109,8 +115,8 @@ actor UploadSession {
         delegate.done = done
     }
 
-    private func handOver() async throws {
-        if isStopped { return }
+    /// Returns the account the uploads are for.
+    private func matchTasks() async throws -> SavedSession? {
         let account = try sessionStore.read()
         let withoutTask = try await cancelStrayTasks(for: account)
         // After that, a row with no task has most likely just finished, and its answer is on the way.
@@ -119,7 +125,13 @@ actor UploadSession {
             self.account = account
             hasMatched = true
         }
-        guard let account else { return }
+        return account
+    }
+
+    private func handOver() async throws {
+        if isStopped { return }
+        hasStarted = true
+        guard let account = try await matchTasks() else { return }
         for upload in try await store.nextUploads(limit: .max) where !isStopped {
             try await store.move(upload.id, to: .uploading)
             let export = store.exports.appending(path: upload.file.export)
@@ -190,7 +202,7 @@ actor UploadSession {
             await finished(FinishedUpload(upload: upload, status: response?.statusCode, body: body))
         } else {
             try await store.move(upload.id, to: .queued)
-            needsStart = true
+            needsStart = hasStarted
         }
     }
 

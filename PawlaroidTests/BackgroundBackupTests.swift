@@ -35,11 +35,14 @@ struct BackgroundBackupTests {
         #expect(permitted == BackgroundBackup.Kind.allCases.map(\.identifier))
     }
 
-    @Test("A task that's cut off puts its photo back and leaves the uploads iOS has. If the app is open by then, the backup goes on.", arguments: [false, true])
-    func cutOff(isAppActive: Bool) async throws {
+    @Test("A task that's cut off puts its photo back and leaves the uploads iOS has. If someone started the backup and has the app open, it goes on.", arguments: [
+        (isAppActive: false, isByHand: true), (true, false), (true, true),
+    ])
+    func cutOff(isAppActive: Bool, isByHand: Bool) async throws {
         phone.library.photos = [.made("sent"), .made("cut off")]
         let model = AppModel(sessionStore: phone.sessionStore, backup: phone.backup()), backup = try #require(model.backup)
         let background = BackgroundBackup(model: model, canSeePhotos: { true }, isAppActive: { isAppActive }) { _ in }
+        let goesOn = isAppActive && isByHand
         var task: Task<Void, Never>?
         phone.duringExport = { [phone] in
             guard $0 == "cut off" else { return }
@@ -48,14 +51,15 @@ struct BackgroundBackupTests {
             while !Task.isCancelled { await Task.yield() }
         }
 
+        if isByHand { model.startBackup() }
         task = Task { await background.run(.processing) }
         await task?.value
-        #expect(backup.isRunning == isAppActive)
+        #expect(backup.isRunning == goesOn)
         try await phone.wait { !backup.isRunning }
 
         #expect(try await phone.store.uploadStates(localIds: ["sent"]) == ["sent": .uploading])
-        #expect(try await phone.store.uploadStates(localIds: ["cut off"]).isEmpty == !isAppActive)
-        let waiting = isAppActive ? 2 : 1
+        #expect(try await phone.store.uploadStates(localIds: ["cut off"]).isEmpty == !goesOn)
+        let waiting = goesOn ? 2 : 1
         #expect(try FileManager.default.contentsOfDirectory(atPath: phone.store.exports.path).count == waiting)
         #expect(await backup.uploads.session.allTasks.count == waiting)
     }
@@ -97,20 +101,5 @@ struct BackgroundBackupTests {
         await other.value
         #expect(!backup.isRunning)
         #expect(try await phone.store.uploadStates(localIds: ["1", "2"]) == ["1": .uploading, "2": .uploading])
-    }
-
-    @Test("Several changes to the library close together start one backup, and none after signing out")
-    func libraryChanges() async throws {
-        let session = try #require(try phone.sessionStore.read()), backup = phone.backup()
-
-        for delay in [20, 300, 600] { backup.startSoon(for: session, after: .milliseconds(delay)) }
-        try await phone.wait { phone.steps.contains("settings") && !backup.isRunning }
-        try await Task.sleep(for: .milliseconds(800))
-        #expect(phone.steps.count { $0 == "settings" } == 1)
-
-        backup.startSoon(for: session, after: .milliseconds(20))
-        backup.signOut()
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(phone.steps.count { $0 == "settings" } == 1)
     }
 }

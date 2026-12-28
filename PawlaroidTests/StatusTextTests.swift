@@ -5,6 +5,8 @@ import Testing
 @MainActor
 struct StatusTextTests {
     @Test("Each state says how many photos are waiting or failed, and one photo is a photo", arguments: [
+        ([.queued: 13], .waiting, "13 photos are queued. They upload while this DEVICE charges, or when you tap Back up now."),
+        ([.queued: 1], .waiting, "1 photo is queued. It uploads while this DEVICE charges, or when you tap Back up now."),
         ([.queued: 10, .uploading: 3], .notReachable, "13 photos are queued. They upload when this DEVICE can reach it again."),
         ([.queued: 1], .notReachable, "1 photo is queued. It uploads when this DEVICE can reach it again."),
         ([.failed: 3, .queued: 10], .outOfSpace, "3 photos couldn't upload and 10 are queued. Free up space on the server, then try again."),
