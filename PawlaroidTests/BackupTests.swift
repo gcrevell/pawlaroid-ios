@@ -9,17 +9,50 @@ struct BackupTests {
     @Test("Starting twice runs one backup, and starting after it's done runs another")
     func startedTwice() async throws {
         let phone = try FakePhone(), backup = phone.backup()
-        phone.duringSettings = { [session] in backup.start(for: session) }
 
         backup.start(for: session)
         backup.start(for: session)
         try await phone.wait { !backup.isRunning }
         #expect(phone.steps.count { $0 == "settings" } == 1)
 
-        phone.duringSettings = {}
         backup.start(for: session)
         try await phone.wait { !backup.isRunning }
         #expect(phone.steps.count { $0 == "settings" } == 2)
+    }
+
+    @Test("Starting during a backup finds the photos taken since it began")
+    func startedDuring() async throws {
+        let phone = try FakePhone(), backup = phone.backup()
+        phone.library.photos = [.made("old")]
+        phone.duringExport = { [session] in
+            guard $0 == "old" else { return }
+            phone.library.photos = [.made("new"), .made("old")]
+            backup.start(for: session)
+        }
+
+        backup.start(for: session)
+        try await phone.wait { !backup.isRunning }
+
+        #expect(phone.steps.filter { $0.hasPrefix("export") } == ["export old", "export new"])
+        #expect(phone.steps.count { $0 == "settings" } == 2)
+    }
+
+    @Test("A backup that is canceled can't resume the uploads after a stop")
+    func canceledResume() async throws {
+        let phone = try FakePhone(), backup = phone.backup()
+        _ = try await phone.store.add([.init(takenAt: nil, assetId: 7, type: "photo", sha256: "aa", size: 0, export: "waiting")], for: "a")
+        try FileManager.default.createDirectory(at: phone.store.exports, withIntermediateDirectories: true)
+        try Data().write(to: phone.store.exports.appending(path: "waiting"))
+        try await backup.uploads.stop()
+
+        let resume = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await backup.uploads.resume()
+        }
+
+        await #expect(throws: CancellationError.self) { try await resume.value }
+        try await backup.uploads.start()
+        #expect(try await phone.store.uploading() == [])
     }
 
     @Test("Signing out stops it, and takes the files back from iOS")
@@ -56,8 +89,8 @@ struct BackupTests {
         }
     }
 
-    @Test("Without the server or a session it stops and says so", arguments: [
-        (APIError.unreachable, Backup.Problem.notReachable), (.unauthorized(nil), .signedOut),
+    @Test("A backup that can't go on says why, until the next start", arguments: [
+        (APIError.unreachable, Backup.Problem.notReachable), (.unauthorized(nil), .signedOut), (.server(nil, status: 500), .other),
     ])
     func problems(failure: APIError, problem: Backup.Problem) async throws {
         let phone = try FakePhone(), backup = phone.backup()

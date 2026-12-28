@@ -111,6 +111,8 @@ final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable
     var failures: [String: any Error] = [:]
     var settingsFailure: APIError?
     var duringSettings: @MainActor () async throws -> Void = {}
+    /// Gets the photo's local ID.
+    var duringExport: @MainActor (String) -> Void = { _ in }
     private let folder = URL.temporaryDirectory.appending(path: "FakePhone-\(UUID().uuidString)", directoryHint: .isDirectory)
     private let log = Mutex<[String]>([])
 
@@ -154,6 +156,7 @@ final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable
     func export(_ asset: PHAsset, rules: BackupRules) async throws -> [ExportedFile] {
         let localId = asset.localIdentifier, name = UUID().uuidString
         did("export \(localId)")
+        await duringExport(localId)
         if let failure = failures[localId], !(failure is APIError) { throw failure }
         try FileManager.default.createDirectory(at: store.exports, withIntermediateDirectories: true)
         try Data("bytes".utf8).write(to: store.exports.appending(path: name))

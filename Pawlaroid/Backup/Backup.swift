@@ -6,7 +6,7 @@ import Observation
 final class Backup {
     /// Why the last backup stopped.
     enum Problem {
-        case notReachable, outOfSpace, signedOut
+        case notReachable, outOfSpace, signedOut, other
     }
 
     private(set) var isRunning = false
@@ -34,7 +34,7 @@ final class Backup {
 
     func start(for session: SavedSession) {
         if isRunning {
-            // iOS cuts off a request when the app is suspended, and the backup can hear about it only after the app is back.
+            // It has listed the library already, and may be about to hear that iOS cut off its request while the app was suspended.
             wasStartedAgain = true
             return
         }
@@ -50,7 +50,7 @@ final class Backup {
                 let problem = await self.problem(running: pass)
                 if Task.isCancelled { return }
                 self.problem = problem
-            } while needsAnotherPass || (wasStartedAgain && problem == .notReachable)
+            } while needsAnotherPass || wasStartedAgain
             isRunning = false
         }
     }
@@ -75,7 +75,7 @@ final class Backup {
         } catch APIError.unauthorized {
             return .signedOut
         } catch {
-            return (error as? APIError)?.isLostServer == true ? .notReachable : nil
+            return (error as? APIError)?.isLostServer == true ? .notReachable : .other
         }
     }
 
