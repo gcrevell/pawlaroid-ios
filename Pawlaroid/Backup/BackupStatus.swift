@@ -27,6 +27,13 @@ struct BackupStatus: Equatable, Sendable {
 }
 
 extension BackupStatus {
+    /// Follows every photo the settings have in the library now.
+    @concurrent static func follow(
+        settings: BackupSettings?, store: BackupStore, library: any PhotoLibrary, show: @MainActor (BackupStatus) -> Void
+    ) async {
+        await follow(library.photos(for: settings).map(\.self), settings: settings, store: store, library: library, show: show)
+    }
+
     /// Shows the status now and after changes to the queue or the index, until the task is canceled.
     @concurrent static func follow(
         _ photos: [LibraryPhoto], settings: BackupSettings?, store: BackupStore, library: any PhotoLibrary = DevicePhotoLibrary(),

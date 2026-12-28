@@ -20,6 +20,7 @@ struct PawlaroidApp: App {
             }
             .environment(model)
             .environment(\.backupStore, appDelegate.store)
+            .environment(\.backgroundBackup, appDelegate.background)
             .environment(appDelegate.progress)
             .onOpenURL { url in Task { await model.open(url) } }
         }

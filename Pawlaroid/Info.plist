@@ -6,6 +6,7 @@
 	<array>
 		<string>com.pawlaroid.Pawlaroid.refresh</string>
 		<string>com.pawlaroid.Pawlaroid.processing</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).by-hand</string>
 	</array>
 	<key>CFBundleURLTypes</key>
 	<array>

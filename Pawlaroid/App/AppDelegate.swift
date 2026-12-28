@@ -5,7 +5,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) lazy var store = try? BackupStore()
     let progress = UploadProgress()
     private(set) lazy var model = AppModel(sessionStore: KeychainSessionStore(), backup: backup)
-    private(set) lazy var background = BackgroundBackup(model: model)
+    private(set) lazy var background = BackgroundBackup(model: model, progress: progress)
     private lazy var backup = store.map { [progress] store in
         Backup(
             store: store, library: DevicePhotoLibrary(),
@@ -37,4 +37,5 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
 extension EnvironmentValues {
     @Entry var backupStore: BackupStore?
+    @Entry var backgroundBackup: BackgroundBackup?
 }

@@ -15,7 +15,7 @@ final class Backup {
     /// Only a backup someone started goes on by itself once the server is back.
     private(set) var isByHand = false
 
-    private let store: BackupStore
+    let store: BackupStore
     private let library: any PhotoLibrary
     private let exporter: any PhotoExporter
     private let makeAPI: (SavedSession) -> (any AssetAPI & SettingsAPI)?
@@ -80,8 +80,8 @@ final class Backup {
     }
 
     /// Returns once the backup is done. Canceling every task that waits for it ends the backup, but not the uploads iOS has.
-    func run(for session: SavedSession, isShort: Bool) async {
-        start(for: session, isShort: isShort, isByHand: false)
+    func run(for session: SavedSession, isShort: Bool, isByHand: Bool = false) async {
+        start(for: session, isShort: isShort, isByHand: isByHand)
         let run = last, (done, end) = AsyncStream.makeStream(of: Void.self)
         Task {
             await run?.value
@@ -95,6 +95,19 @@ final class Backup {
         isRunning = false
         run?.cancel()
         await run?.value
+    }
+
+    /// Returns once iOS has sent the files it has, or the backup can't go on.
+    func waitForUploads(every interval: Duration) async {
+        while !Task.isCancelled, problem == nil, (try? await store.uploading().isEmpty) == false || isRunning {
+            try? await Task.sleep(for: interval)
+        }
+    }
+
+    /// Shows how the whole backup is going until the task is canceled.
+    func followStatus(for session: SavedSession, show: @MainActor (BackupStatus) -> Void) async {
+        let settings = try? await makeAPI(session)?.settings()
+        await BackupStatus.follow(settings: settings, store: store, library: library, show: show)
     }
 
     /// While the server is away, iOS tries the files again without telling the app. This asks the server too, until the task is canceled.

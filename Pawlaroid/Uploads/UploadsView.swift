@@ -19,6 +19,7 @@ struct UploadsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsModel.self) private var settings: SettingsModel?
     @Environment(\.backupStore) private var store
+    @Environment(\.backgroundBackup) private var background
     @Environment(UploadProgress.self) private var progress: UploadProgress?
     @Environment(\.scenePhase) private var scenePhase
     @State private var pickerPresenter = UIViewController()
@@ -37,7 +38,7 @@ struct UploadsView: View {
                             ContentUnavailableView(
                                 "Nothing to back up yet", systemImage: "photo.on.rectangle.angled", description: Text("Your photos and videos will show up here."))
                         } else {
-                            StatusCard(shown: shownStatus, backup: model.backup, start: model.startBackup)
+                            StatusCard(shown: shownStatus, backup: model.backup, start: { Task { await background?.startByHand() } })
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .readableColumn()

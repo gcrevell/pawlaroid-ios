@@ -15,6 +15,10 @@ A backup runs when you tap **Back up now** on Uploads, and [from time to time wh
 
 It stops exporting while 100 files or 2 GB wait to upload, so that exports don't fill your phone. When the server doesn't answer or is full, it stops until the next backup starts, or until you tap **Try again** on the card that says the server is out of space. While the server can't be reached, iOS keeps trying to send the files it already has. With Pawlaroid open, it also looks for the server every 10 seconds, and goes on with a backup you started once it answers.
 
+### After you leave the app
+
+A backup you started goes on after you leave Pawlaroid, and iOS shows how many photos are uploaded in a Live Activity. Stopping it there ends the backup, though the files iOS already has go on uploading. iOS can also end it early, for example when it makes no progress for a while. If iOS won't run it in the background, it goes on only while Pawlaroid is open. The simulator never runs it, so check this on an iPhone.
+
 ### While the app is closed
 
 iOS starts Pawlaroid for two kinds of backup, and decides when:
