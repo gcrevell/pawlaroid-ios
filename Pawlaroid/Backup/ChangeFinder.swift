@@ -22,12 +22,13 @@ struct ChangeFinder: Sendable {
         let known = try await lookUp(photos)
         let localIds = known.map(\.localId)
         let uploads = try await store.uploads(localIds: localIds)
+        let cutOff = try await store.cutOffPhotos(localIds: localIds)
         func changed(_ photos: [KnownPhoto], since stored: [StoredAsset]) -> [KnownPhoto] {
             let stored = StoredAssets(stored)
             return photos.filter { photo in
                 let uploads = uploads[photo.localId] ?? []
-                // The server gives an edit it's still missing the same type and date as the last one, so only the queue knows about it.
-                if uploads.contains(where: { $0.state == .failed }) { return true }
+                // The server gives an edit it's still missing the same type and date as the last one, so only the phone knows about it.
+                if cutOff.contains(photo.localId) || uploads.contains(where: { $0.state == .failed }) { return true }
                 let files = rules.storedTypes(from: photo.fileTypes)
                 guard !files.isEmpty else { return false }
                 guard let asset = stored[photo.localId, photo.cloudId], asset.isCurrent(for: photo.modifiedAt) else { return true }

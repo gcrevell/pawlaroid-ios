@@ -24,6 +24,7 @@ final class PreparePhotoTests {
 
         #expect(try await prepare([.photo: "still", .pairedVideo: "video!"], api: api) == .queued)
 
+        #expect(try await isCutOff() == false)
         let uploads = try await store.nextUploads(limit: 10).map(\.file)
         #expect(uploads.map(\.type) == ["photo", "pairedVideo"])
         #expect(uploads.map(\.sha256) == [hash("still"), hash("video!")])
@@ -77,6 +78,7 @@ final class PreparePhotoTests {
     func describeFails(failure: APIError) async throws {
         await #expect(throws: failure) { try await self.prepare([.photo: "still"], api: FakeAssetAPI(failure: failure)) }
 
+        #expect(try await isCutOff())
         try await expectNothingKept()
     }
 
@@ -89,6 +91,7 @@ final class PreparePhotoTests {
         await #expect(throws: CancellationError.self) { try await task.value }
 
         #expect(api.declared.count == 1)
+        #expect(try await isCutOff())
         try await expectNothingKept()
     }
 
@@ -203,6 +206,10 @@ final class PreparePhotoTests {
         #expect(try await state() == nil)
         #expect(try await indexed() == nil)
         #expect(exports() == [])
+    }
+
+    private func isCutOff() async throws -> Bool {
+        try await !store.cutOffPhotos(localIds: [photo.localIdentifier]).isEmpty
     }
 
     private func state() async throws -> Upload.State? {

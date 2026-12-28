@@ -46,6 +46,7 @@ actor BackupStore {
             file_types TEXT NOT NULL
         ) STRICT
         """,
+        "CREATE TABLE described_photos (local_id TEXT PRIMARY KEY) STRICT",
     ]
 
     nonisolated let exports: URL
@@ -174,6 +175,17 @@ actor BackupStore {
         }
     }
 
+    /// Call it before the server hears about a photo. `add` ends it, so what's left are photos whose files never got to the queue.
+    func startDescribing(_ localId: String) throws {
+        try database.run("INSERT OR IGNORE INTO described_photos VALUES (?)", [localId])
+    }
+
+    func cutOffPhotos(localIds: [String]) throws -> Set<String> {
+        Set(try database.query(
+            "SELECT local_id FROM described_photos WHERE local_id IN (SELECT value FROM json_each(?))", [json(localIds)]
+        ) { $0.text(0) ?? "" })
+    }
+
     /// Takes all the files a photo needs now, in place of its failed and uploaded ones.
     /// A file that's already waiting stays as it is, unless its asset ID changes, which queues it again.
     /// Returns the names of the exports the queue doesn't need anymore. The index gets `stored` in the same transaction.
@@ -203,6 +215,7 @@ actor BackupStore {
                 ) { $0.text(0) ?? "" }
             }
             if let stored { try write([stored]) }
+            try database.run("DELETE FROM described_photos WHERE local_id = ?", [localId])
             unneeded.subtract(try database.query("SELECT export FROM uploads WHERE local_id = ?", [localId]) { $0.text(0) ?? "" })
         }
         if stored != nil || !changed.isEmpty { tellWatchers(localId) }
