@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct PawlaroidApp: App {
     @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
-    @State private var model = AppModel(sessionStore: KeychainSessionStore())
+    private var model: AppModel { appDelegate.model }
 
     var body: some Scene {
         WindowGroup {

@@ -5,6 +5,7 @@ struct SignedInRoot: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var settings: SettingsModel?
+    @State private var photoAccess = PhotoAccess()
 
     init(session: SavedSession) {
         self.session = session
@@ -13,7 +14,7 @@ struct SignedInRoot: View {
 
     var body: some View {
         NavigationStack {
-            UploadsView(session: session)
+            UploadsView(session: session, photoAccess: photoAccess)
         }
         .environment(settings)
         .background {
@@ -42,6 +43,12 @@ struct SignedInRoot: View {
         }
         .task(id: scenePhase) {
             if scenePhase == .active { await settings?.load() }
+        }
+        .onChange(of: scenePhase == .active && photoAccess.canSeePhotos, initial: true) { _, canBackUp in
+            if canBackUp { model.startBackup() }
+        }
+        .task(id: model.backup?.problem) {
+            if model.backup?.problem == .signedOut { await model.checkSession() }
         }
         .onChange(of: scenePhase) {
             if scenePhase != .active { finishSaving() }

@@ -101,19 +101,21 @@ extension LibraryPhoto {
     }
 }
 
-/// Everything a backup talks to. The server has no photos yet, and never answers an upload.
+/// Everything a backup talks to. The server has no photos yet, and never answers an upload unless it's given another `server`.
 final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable {
     let store: BackupStore
     let library = FakeLibrary()
-    let server = StubServer(hanging: true)
+    let server: StubServer
     let sessionStore = FakeUploadSessionStore()
     /// By the photo whose export or description fails.
     var failures: [String: any Error] = [:]
     var settingsFailure: APIError?
+    var duringSettings: @MainActor () async throws -> Void = {}
     private let folder = URL.temporaryDirectory.appending(path: "FakePhone-\(UUID().uuidString)", directoryHint: .isDirectory)
     private let log = Mutex<[String]>([])
 
-    init() throws {
+    init(server: StubServer = StubServer(hanging: true)) throws {
+        self.server = server
         store = try BackupStore(folder: folder)
     }
 
@@ -128,12 +130,13 @@ final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable
         return BackupPass(library: library, exporter: self, api: self, store: store, uploads: uploads)
     }
 
-    func wait(until isTrue: () async throws -> Bool) async throws {
+    nonisolated(nonsending) func wait(until isTrue: () async throws -> Bool) async throws {
         while try await !isTrue() { try await Task.sleep(for: .milliseconds(1)) }
     }
 
     func settings() async throws -> BackupSettings {
         did("settings")
+        try await duringSettings()
         if let settingsFailure { throw settingsFailure }
         return BackupSettings(off: [])
     }

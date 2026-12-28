@@ -10,12 +10,12 @@ struct UploadsView: View {
     }
 
     let session: SavedSession
+    let photoAccess: PhotoAccess
     @Environment(AppModel.self) private var model
     @Environment(SettingsModel.self) private var settings: SettingsModel?
     @Environment(\.backupStore) private var store
     @Environment(UploadProgress.self) private var progress: UploadProgress?
     @Environment(\.scenePhase) private var scenePhase
-    @State private var photoAccess = PhotoAccess()
     @State private var pickerPresenter = UIViewController()
     @State private var photos: GridPhotos?
     @State private var statuses = PhotoStatuses()
@@ -93,7 +93,7 @@ private struct PickerPresenter: UIViewControllerRepresentable {
 
 #Preview {
     NavigationStack {
-        UploadsView(session: SavedSession(origin: "http://192.168.1.20:7875", token: "token", username: "alex", deviceId: 1, deviceName: "Work iPhone"))
+        UploadsView(session: SavedSession(origin: "http://192.168.1.20:7875", token: "token", username: "alex", deviceId: 1, deviceName: "Work iPhone"), photoAccess: PhotoAccess())
     }
     .environment(AppModel(sessionStore: KeychainSessionStore()))
 }
