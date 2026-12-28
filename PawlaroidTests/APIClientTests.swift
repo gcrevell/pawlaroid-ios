@@ -197,12 +197,14 @@ final class StubServer: Sendable {
     let status: Int
     let answers: [Data]
     let failure: URLError.Code?
+    let redirect: URL?
     private let seen = OSAllocatedUnfairLock(initialState: [(request: URLRequest, body: Data?)]())
 
-    init(status: Int = 0, body: String = "", laterBodies: [String] = [], failing failure: URLError.Code? = nil) {
+    init(status: Int = 0, body: String = "", laterBodies: [String] = [], failing failure: URLError.Code? = nil, redirectingTo redirect: URL? = nil) {
         self.status = status
         answers = ([body] + laterBodies).map { Data($0.utf8) }
         self.failure = failure
+        self.redirect = redirect
         Self.all.withLock { $0[id] = self }
     }
 
@@ -224,10 +226,14 @@ final class StubServer: Sendable {
         return data
     }
 
-    func client(token: String? = nil, timeZone: TimeZone = .gmt) -> APIClient {
+    var configuration: URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubProtocol.self]
         configuration.httpAdditionalHeaders = [StubProtocol.header: id]
+        return configuration
+    }
+
+    func client(token: String? = nil, timeZone: TimeZone = .gmt) -> APIClient {
         let session = URLSession(configuration: configuration)
         return APIClient(
             origin: URL(string: "http://192.168.1.20:7875")!, token: token, session: session, fullListSession: session, timeZone: timeZone)
@@ -249,7 +255,7 @@ private final class StubProtocol: URLProtocol {
         if let failure = stub.failure {
             return client!.urlProtocol(self, didFailWithError: URLError(failure))
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: [:])!
+        let response = HTTPURLResponse(url: stub.redirect ?? request.url!, statusCode: stub.status, httpVersion: "HTTP/1.1", headerFields: [:])!
         client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client!.urlProtocol(self, didLoad: stub.answer)
         client!.urlProtocolDidFinishLoading(self)
