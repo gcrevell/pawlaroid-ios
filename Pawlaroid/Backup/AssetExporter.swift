@@ -26,8 +26,9 @@ struct AssetExporter: Sendable {
     func export(_ resources: sending [PHAssetResource], rules: BackupRules, stored: [StoredAsset.File] = []) async throws -> [ExportedFile] {
         let types = rules.fileTypes(from: Set(resources.map(\.type)))
         let wanted = resources.filter { types.contains($0.type) }
-        // With several of a type, there's no telling which one goes with the photo's edit.
-        let known = Dictionary(grouping: stored, by: \.type).compactMapValues { $0.count == 1 ? $0[0].sha256 : nil }
+        let usable = stored.filter { $0.isNewest != false || AssetDescription.FileType(rawValue: $0.type)?.isFromEdit == false }
+        // An older server doesn't say which files are the newest edit's, so with several of a type there's no telling.
+        let known = Dictionary(grouping: usable, by: \.type).compactMapValues { $0.count == 1 ? $0[0].sha256 : nil }
         var names: [String] = []
         var files: [ExportedFile] = [], edit: [ExportedFile] = []
         do {
@@ -36,7 +37,7 @@ struct AssetExporter: Sendable {
             for resource in wanted.filter({ $0.type == .adjustmentData }) + wanted.filter({ $0.type != .adjustmentData }) {
                 guard let type = AssetDescription.FileType(resource.type) else { continue }
                 let isSameEdit = edit.contains { $0.description.sha256 == known[$0.description.type.rawValue] }
-                if type != .adjustmentData, !type.isEdited || isSameEdit, let sha256 = known[type.rawValue], let size = resource.dataSize, size > 0 {
+                if type != .adjustmentData, !type.isFromEdit || isSameEdit, let sha256 = known[type.rawValue], let size = resource.dataSize, size > 0 {
                     files.append(ExportedFile(export: nil, description: .init(resource, type, size: size, sha256: sha256)))
                     continue
                 }

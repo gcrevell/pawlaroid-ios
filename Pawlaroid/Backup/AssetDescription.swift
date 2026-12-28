@@ -16,7 +16,7 @@ struct AssetDescription: Encodable, Sendable {
         case fullSizePhoto, fullSizeVideo, fullSizePairedVideo
         case adjustmentData
 
-        var isEdited: Bool { [.fullSizePhoto, .fullSizeVideo, .fullSizePairedVideo].contains(self) }
+        var isFromEdit: Bool { [.fullSizePhoto, .fullSizeVideo, .fullSizePairedVideo, .adjustmentData].contains(self) }
     }
 
     struct File: Encodable, Sendable {

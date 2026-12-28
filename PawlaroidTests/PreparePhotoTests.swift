@@ -210,13 +210,15 @@ final class PreparePhotoTests {
         #expect(try await store.nextUploads(limit: 10).map(\.file.type) == ["photo"])
     }
 
-    @Test("With several edits stored, or one still waiting, the edited files are exported to tell which one the photo has")
+    @Test("With several edits stored and none known to be the newest, or one still waiting, the edited files are exported")
     func unsureWhichEdit() async throws {
         let photoNow: Files = [.photo: "still", .fullSizePhoto: "edit 2", .adjustmentData: "crop 2"]
         let several = try await change(
             from: [.photo: "still", .fullSizePhoto: "edit", .fullSizePhoto: "edit 2", .adjustmentData: "crop", .adjustmentData: "crop 2"], to: photoNow)
         #expect(several.outcome == .stored)
         #expect(several.exported == [.adjustmentData, .fullSizePhoto])
+        let sure = try await change(from: photoNow, older: [.fullSizePhoto: "edit", .adjustmentData: "crop"], to: photoNow)
+        #expect(sure.exported == [.adjustmentData])
 
         let file = Upload.File(takenAt: nil, assetId: 7, type: "fullSizePhoto", sha256: hash("edit 2"), size: 6, export: "waiting")
         _ = try await store.add([file], for: photo.localIdentifier)
@@ -226,16 +228,18 @@ final class PreparePhotoTests {
     }
 
     @Test("When only part of the last edit was uploaded, the rest is, and an earlier edit's file isn't taken for it", arguments: [
-        [.photo: "still", .fullSizePhoto: "edit", .adjustmentData: "crop", .adjustmentData: "crop 2"],
-        [
+        ([:], [.photo: "still", .fullSizePhoto: "edit", .adjustmentData: "crop", .adjustmentData: "crop 2"]),
+        ([:], [
             .photo: "still", .fullSizePhoto: "edit", .fullSizePairedVideo: "edited video", .adjustmentData: "crop",
             .fullSizePhoto: "edit 2", .adjustmentData: "crop 2",
-        ],
-    ] as [Files])
-    func partOfAnEdit(before: Files) async throws {
+        ]),
+        ([.fullSizePhoto: "edit"], [.photo: "still", .adjustmentData: "crop 2"]),
+        ([.fullSizePairedVideo: "edited video"], [.photo: "still", .fullSizePhoto: "edit 2", .adjustmentData: "crop 2"]),
+    ] as [(Files, Files)])
+    func partOfAnEdit(older: Files, before: Files) async throws {
         let now: Files = [.photo: "still", .fullSizePhoto: "edit 2", .fullSizePairedVideo: "edited video 2", .adjustmentData: "crop 2"]
 
-        let change = try await change(from: before, to: now)
+        let change = try await change(from: before, older: older, to: now)
 
         #expect(change.described == hashes(now))
         #expect(try await store.nextUploads(limit: 10).map(\.file.sha256).contains(hash("edited video 2")))
@@ -306,12 +310,15 @@ final class PreparePhotoTests {
         return try await PreparePhoto(exporter: exporter, api: api, store: store).run(asset ?? photo, cloudId: "cloud:1", rules: rules)
     }
 
-    /// Prepares the photo with the real exporter, after the index and the server got `before`.
+    /// Prepares the photo with the real exporter, after the index and the server got both. The server says which files are newest if some are older.
     private func change(
-        from before: Files, to after: Files, settings: BackupSettings = BackupSettings(sections: []), api: FakeAssetAPI? = nil
+        from before: Files, older: Files = [:], to after: Files, settings: BackupSettings = BackupSettings(sections: []), api: FakeAssetAPI? = nil
     ) async throws -> (outcome: PreparePhoto.Outcome, exported: [PHAssetResourceType], described: [[String]]) {
-        try await store.update([stored(before)])
-        let api = api ?? FakeAssetAPI(stored: before)
+        try await store.update([StoredAsset(
+            id: 7, cloudId: "cloud:1", localId: photo.localIdentifier, modifiedAt: photo.modificationDate.map { $0 - 60 },
+            files: older.map { .init(type: $0.key.rawValue, sha256: hash($0.value), isNewest: false) }
+                + before.map { .init(type: $0.key.rawValue, sha256: hash($0.value), isNewest: older.isEmpty ? nil : true) })])
+        let api = api ?? FakeAssetAPI(stored: before, older: older)
         let resources = after.compactMap { file in ResourceExporter.types.first { AssetDescription.FileType($0) == file.key }.map { ($0, file.value) } }
         let exporter = ResourceExporter(folder: store.exports, resources: resources)
         let outcome = try await PreparePhoto(exporter: exporter, api: api, store: store)
@@ -433,11 +440,11 @@ private struct ResourceExporter: PhotoExporter {
 
 /// Has the `stored` files already, and is missing the rest.
 private final class FakeAssetAPI: AssetAPI {
-    private let stored: KeyValuePairs<AssetDescription.FileType, String>, failure: APIError?, cancelsTask: Bool
+    private let stored: [(key: AssetDescription.FileType, value: String)], failure: APIError?, cancelsTask: Bool
     private let sent = Mutex<[AssetDescription]>([])
 
-    init(stored: KeyValuePairs<AssetDescription.FileType, String> = [:], failure: APIError? = nil, cancelsTask: Bool = false) {
-        (self.stored, self.failure, self.cancelsTask) = (stored, failure, cancelsTask)
+    init(stored: PreparePhotoTests.Files = [:], older: PreparePhotoTests.Files = [:], failure: APIError? = nil, cancelsTask: Bool = false) {
+        (self.stored, self.failure, self.cancelsTask) = (Array(stored) + Array(older), failure, cancelsTask)
     }
 
     var declared: [AssetDescription] { sent.withLock { $0 } }
