@@ -232,6 +232,11 @@ actor BackupStore {
         )
     }
 
+    func nextTryAt() throws -> Date? {
+        try database.query("SELECT MIN(next_try_at) FROM uploads WHERE state = ?", [Upload.State.queued.rawValue]) { $0.double(0) }[0]
+            .map(Date.init(timeIntervalSinceReferenceDate:))
+    }
+
     func uploading() throws -> [Upload] {
         try uploads("state = ?", [Upload.State.uploading.rawValue])
     }
@@ -279,6 +284,14 @@ actor BackupStore {
                 id, state.rawValue, nextTryAt?.timeIntervalSinceReferenceDate,
                 Upload.State.uploading.rawValue, Upload.State.uploaded.rawValue,
             ]
+        ) { $0.text(0) ?? "" }.forEach(tellWatchers)
+    }
+
+    /// Leaves alone the ones that aren't uploading anymore.
+    func requeue(_ ids: Set<Int>) throws {
+        try database.query(
+            "UPDATE uploads SET state = ? WHERE state = ? AND id IN (SELECT value FROM json_each(?)) RETURNING local_id",
+            [Upload.State.queued.rawValue, Upload.State.uploading.rawValue, json(ids)]
         ) { $0.text(0) ?? "" }.forEach(tellWatchers)
     }
 

@@ -124,6 +124,22 @@ final class UploadQueueTests {
         #expect(try await store.uploadStates(localIds: ["a", "b", "c"]) == ["a": .queued, "c": .failed])
     }
 
+    @Test("Only files that are still uploading go back in the queue")
+    func requeued() async throws {
+        let store = try BackupStore(folder: folder)
+        var ids: Set<Int> = []
+        for state in [Upload.State.uploading, .failed, .uploaded] {
+            _ = try await store.add([file()], for: "\(state)")
+            let upload = try #require(try await store.nextUploads(limit: 1, at: now).first)
+            try await store.move(upload.id, to: state)
+            ids.insert(upload.id)
+        }
+
+        try await store.requeue(ids)
+
+        #expect(try await store.uploadStates(localIds: ["uploading", "failed", "uploaded"]) == ["uploading": .queued, "failed": .failed, "uploaded": .uploaded])
+    }
+
     @Test("An uploaded file stays uploaded, whatever comes late", arguments: [Upload.State.queued, .uploading, .failed])
     func movedAfterUploading(late: Upload.State) async throws {
         let store = try BackupStore(folder: folder)

@@ -151,6 +151,73 @@ final class UploadSessionTests {
         #expect(stub.requests.count == 1)
     }
 
+    @Test("Stopping takes back every file, and nothing is sent until it resumes")
+    func stopped() async throws {
+        let stub = StubServer(hanging: true)
+        let uploads = uploads(to: stub)
+        _ = try await add("a")
+        try await uploads.start()
+        try await wait { stub.requests.count == 1 }
+
+        try await uploads.stop()
+        _ = try await add("b")
+        try await uploads.start()
+
+        try await wait { await uploads.session.allTasks.isEmpty }
+        #expect(try await store.uploadStates(localIds: ["a", "b"]) == ["a": .queued, "b": .queued])
+        #expect(stub.requests.count == 1)
+
+        try await uploads.resume()
+        try await wait { stub.requests.count == 3 }
+        #expect(try await store.uploadStates(localIds: ["a", "b"]) == ["a": .uploading, "b": .uploading])
+    }
+
+    @Test("Stopping during a start leaves no file with iOS")
+    func stoppedDuringStart() async throws {
+        let uploads = uploads(to: StubServer(hanging: true))
+        for name in ["a", "b", "c"] { _ = try await add(name) }
+
+        async let start: Void = uploads.start()
+        async let stop: Void = uploads.stop()
+        _ = try await (start, stop)
+
+        try await wait { await uploads.session.allTasks.isEmpty }
+        #expect(try await store.uploading() == [])
+    }
+
+    @Test("A file that waits for its next try is sent once it's due, without another start")
+    func nextTry() async throws {
+        let stub = StubServer(status: 201)
+        let uploads = uploads(to: stub)
+        let later = try await add("later"), due = Date.now + 0.3
+        try await store.move(later.id, to: .queued, nextTryAt: due)
+
+        try await uploads.start()
+
+        #expect(await next(1).map(\.upload.localId) == ["later"])
+        #expect(Date.now >= due)
+    }
+
+    @Test("An answer can stop the uploads, and its own file is left as the answer had it")
+    func stoppedByAnswer() async throws {
+        let stub = StubServer(status: 507)
+        let (stopped, stop) = AsyncStream.makeStream(of: Void.self)
+        let session = Mutex<UploadSession?>(nil)
+        let uploads = UploadSession(store: store, sessionStore: sessionStore, configuration: stub.configuration) { [store] in
+            try? await store.move($0.upload.id, to: .failed)
+            try? await session.withLock { $0 }?.stop()
+            stop.yield()
+        }
+        session.withLock { $0 = uploads }
+        _ = try await add("a")
+
+        try await uploads.start()
+        for await _ in stopped.prefix(1) {}
+
+        #expect(try await store.uploadStates(localIds: ["a"]) == ["a": .failed])
+        session.withLock { $0 = nil }
+    }
+
     @Test("A late answer reaches only its own photo, and one for an earlier sign-in has the file sent again")
     func lateAnswers() async throws {
         let stub = StubServer(status: 201)

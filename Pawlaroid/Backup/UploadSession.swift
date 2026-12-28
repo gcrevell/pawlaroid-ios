@@ -24,7 +24,9 @@ actor UploadSession {
     private let sent: @Sendable (Upload, Int) async -> Void
     private let finished: @Sendable (FinishedUpload) async -> Void
     private let delegate = UploadDelegate()
-    private var lastStart: Task<Void, any Error>?
+    private var lastChange: Task<Void, any Error>?
+    private var nextTry: Task<Void, any Error>?
+    private var isStopped = false
     private var hasMatched = false
     private var account: SavedSession?
     /// The latest task made for each row since the app launched.
@@ -52,14 +54,34 @@ actor UploadSession {
         session.finishTasksAndInvalidate()
     }
 
-    /// Hands iOS every file whose turn it is.
+    /// Hands iOS every file whose turn it is, and each of the others when its next try is due.
     func start() async throws {
-        let start = Task { [lastStart] in
-            _ = await lastStart?.result
-            try await handOver()
+        try await afterLastChange { try await $0.handOver() }
+    }
+
+    /// Takes back the files iOS hasn't sent. Nothing starts again until `resume`.
+    func stop() async throws {
+        isStopped = true
+        nextTry?.cancel()
+        try await afterLastChange {
+            // Should the write fail, the next start queues what's left without a task.
+            $0.hasMatched = false
+            try await $0.store.requeue($0.cancelStrayTasks(for: nil))
         }
-        lastStart = start
-        try await start.value
+    }
+
+    func resume() async throws {
+        isStopped = false
+        try await start()
+    }
+
+    private func afterLastChange(_ change: @escaping @Sendable (isolated UploadSession) async throws -> Void) async throws {
+        let task = Task { [lastChange] in
+            _ = await lastChange?.result
+            try await change(self)
+        }
+        lastChange = task
+        try await task.value
     }
 
     /// iOS wants `done` called once the uploads it woke the app for have been dealt with.
@@ -68,16 +90,17 @@ actor UploadSession {
     }
 
     private func handOver() async throws {
+        if isStopped { return }
         let account = try sessionStore.read()
         let withoutTask = try await cancelStrayTasks(for: account)
         // After that, a row with no task has most likely just finished, and its answer is on the way.
         if !hasMatched || account != self.account {
-            for id in withoutTask { try await store.move(id, to: .queued) }
+            try await store.requeue(withoutTask)
             self.account = account
             hasMatched = true
         }
         guard let account else { return }
-        for upload in try await store.nextUploads(limit: .max) {
+        for upload in try await store.nextUploads(limit: .max) where !isStopped {
             try await store.move(upload.id, to: .uploading)
             let export = store.exports.appending(path: upload.file.export)
             // Making a task for a missing file crashes, so nothing can come between this check and the task.
@@ -91,6 +114,12 @@ actor UploadSession {
             task.taskDescription = String(upload.id)
             newTasks[upload.id] = task.taskIdentifier
             task.resume()
+        }
+        nextTry?.cancel()
+        guard !isStopped, let date = try await store.nextTryAt() else { return }
+        nextTry = Task { [weak self] in
+            try await Task.sleep(for: .seconds(date.timeIntervalSinceNow))
+            try await self?.start()
         }
     }
 
