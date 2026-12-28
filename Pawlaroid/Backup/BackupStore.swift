@@ -250,6 +250,13 @@ actor BackupStore {
         try uploads("state = ?", [Upload.State.uploading.rawValue])
     }
 
+    /// The size of each export that's still to be uploaded, by name.
+    func waitingExports() throws -> [String: Int] {
+        Dictionary(uniqueKeysWithValues: try database.query(
+            "SELECT export, size FROM uploads WHERE state IN (?, ?)", [Upload.State.queued.rawValue, Upload.State.uploading.rawValue]
+        ) { ($0.text(0) ?? "", $0.int(1)) })
+    }
+
     func upload(_ id: Int) throws -> Upload? {
         try uploads("id = ?", [id]).first
     }

@@ -11,6 +11,9 @@ protocol PhotoLibrary: Sendable {
 
     /// Leaves out photos that aren't in the library anymore.
     func fileTypes(of localIds: [String]) -> [String: Set<PHAssetResourceType>]
+
+    /// Nil once the photo is deleted.
+    func asset(_ localId: String) -> PHAsset?
 }
 
 extension PhotoLibrary {
@@ -61,11 +64,17 @@ struct DevicePhotoLibrary: PhotoLibrary {
 
     func fileTypes(of localIds: [String]) -> [String: Set<PHAssetResourceType>] {
         var types: [String: Set<PHAssetResourceType>] = [:]
-        // Without settings to go by, the options take every photo.
-        PHAsset.fetchAssets(withLocalIdentifiers: localIds, options: Self.options(for: BackupSettings(sections: []))).enumerateObjects { photo, _, _ in
+        assets(localIds).enumerateObjects { photo, _, _ in
             types[photo.localIdentifier] = Set(PHAssetResource.assetResources(for: photo).map(\.type))
         }
         return types
+    }
+
+    func asset(_ localId: String) -> PHAsset? { assets([localId]).firstObject }
+
+    /// Without settings to go by, the options take every photo.
+    private func assets(_ localIds: [String]) -> PHFetchResult<PHAsset> {
+        PHAsset.fetchAssets(withLocalIdentifiers: localIds, options: Self.options(for: BackupSettings(sections: [])))
     }
 
     static func options(for settings: BackupSettings?) -> PHFetchOptions {

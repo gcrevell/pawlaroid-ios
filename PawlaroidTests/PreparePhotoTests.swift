@@ -241,21 +241,21 @@ private func hash(_ text: String) -> String {
     SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
 }
 
-private final class FakeAsset: PHAsset, @unchecked Sendable {
+final class FakeAsset: PHAsset, @unchecked Sendable {
     private final class Metadata: PHAssetExtendedMetadata, @unchecked Sendable {
         override var originalFilename: String? { "IMG_1.HEIC" }
     }
 
-    private let type: PHAssetMediaType, date: Date, length: TimeInterval, place: CLLocationCoordinate2D?
+    private let localId: String, type: PHAssetMediaType, date: Date, length: TimeInterval, place: CLLocationCoordinate2D?
 
     init(
-        type: PHAssetMediaType = .image, date: Date = Date(timeIntervalSince1970: 1_796_602_800),
+        _ localId: String = "A/L0/001", type: PHAssetMediaType = .image, date: Date = Date(timeIntervalSince1970: 1_796_602_800),
         duration: TimeInterval = 0, location: CLLocationCoordinate2D? = nil
     ) {
-        (self.type, self.date, length, place) = (type, date, duration, location)
+        (self.localId, self.type, self.date, length, place) = (localId, type, date, duration, location)
     }
 
-    override var localIdentifier: String { "A/L0/001" }
+    override var localIdentifier: String { localId }
     override var mediaType: PHAssetMediaType { type }
     override var mediaSubtypes: PHAssetMediaSubtype { [] }
     override var burstIdentifier: String? { nil }

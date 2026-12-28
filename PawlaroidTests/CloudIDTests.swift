@@ -64,4 +64,5 @@ private final class FakePhotoLibrary: PhotoLibrary {
     }
 
     func fileTypes(of localIds: [String]) -> [String: Set<PHAssetResourceType>] { [:] }
+    func asset(_ localId: String) -> PHAsset? { nil }
 }
