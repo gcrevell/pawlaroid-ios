@@ -16,10 +16,14 @@ struct PhotoGrid<Top: View>: UIViewControllerRepresentable {
 
 final class PhotoGridController: UICollectionViewController, UICollectionViewDataSourcePrefetching {
     private var photos: GridPhotos? {
-        didSet { scrubber.photos = photos }
+        didSet {
+            scrubber.photos = photos
+            updateTimeline()
+        }
     }
     private let statuses: PhotoStatuses
     private lazy var scrubber = Scrubber(grid: collectionView) { [weak self] in self?.scrubberSpeedChanged() }
+    private var timelineUpdate: Task<Void, Never>?
     private var top: (any UIContentConfiguration)?
     private let images = PHCachingImageManager()
     private var thumbnailSize = CGSize.zero
@@ -31,6 +35,8 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         super.init(collectionViewLayout: PhotoGridLayout.make())
         statuses.cells = { [weak self] in self?.collectionView.visibleCells.compactMap { $0 as? PhotoCell } ?? [] }
     }
+
+    deinit { timelineUpdate?.cancel() }
 
     required init?(coder: NSCoder) { fatalError("PhotoGridController is only made in code. Call init(statuses:).") }
 
@@ -45,7 +51,21 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         collectionView.register(PhotoCell.self, forCellWithReuseIdentifier: "photo")
         collectionView.register(PhotoHeader.self, forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "header")
         collectionView.register(UICollectionViewCell.self, forSupplementaryViewOfKind: PhotoGridLayout.statusCardKind, withReuseIdentifier: "top")
+        scrubber.details.frame = view.bounds
+        scrubber.details.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(scrubber.details)
         view.addSubview(scrubber)
+        scrubber.addAction(UIAction { [weak self] _ in self?.updateTimeline() }, for: .touchDown)
+    }
+
+    /// The queue changes far more often than the bars need to, so they catch up each time the handle is held.
+    private func updateTimeline() {
+        guard timelineUpdate == nil, let photos else { return }
+        if scrubber.details.timeline == nil { scrubber.details.timeline = photos.timeline }
+        timelineUpdate = Task(priority: .utility) { [weak self, statuses] in
+            await statuses.followTimeline(of: { self?.photos }) { self?.scrubber.details.timeline = $0 }
+            self?.timelineUpdate = nil
+        }
     }
 
     func show(_ photos: GridPhotos, top: some UIContentConfiguration) {

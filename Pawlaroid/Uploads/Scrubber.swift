@@ -9,6 +9,8 @@ final class Scrubber: UIControl {
         didSet { if isFast != oldValue { speedChanged() } }
     }
 
+    let details = ScrubberDetails()
+
     private let grid: UICollectionView
     private let speedChanged: () -> Void
     private var place = 0.0
@@ -48,6 +50,7 @@ final class Scrubber: UIControl {
         if held?.track != track { place = scroll.place }
         center = CGPoint(x: grid.bounds.width - grid.safeAreaInsets.right - 22, y: track.lowerBound + place * (track.upperBound - track.lowerBound))
         let shown: CGFloat = held != nil || scroll.isHeaderPinned ? 1 : 0
+        if held != nil { details.follow(center.y, on: track) }
         if alpha != shown { UIView.animate(withDuration: 0.2, delay: 0, options: .allowUserInteraction) { self.alpha = shown } }
     }
 
@@ -65,6 +68,8 @@ final class Scrubber: UIControl {
         grid.isScrollEnabled = false
         grid.contentOffset.y = min(grid.contentOffset.y, ScrubberScroll(grid: grid, photos: photos).bottom)
         hold(touch)
+        follow()
+        details.show(true)
         return true
     }
 
@@ -111,6 +116,7 @@ final class Scrubber: UIControl {
 
     private func letGo() {
         held = nil
+        details.show(false)
         slowDown?.cancel()
         isFast = false
         grid.isScrollEnabled = true
