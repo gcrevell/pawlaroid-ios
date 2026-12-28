@@ -131,9 +131,12 @@ actor BackupStore {
         try database.query("SELECT finished_at FROM full_sync") { $0.double(0) }[0].map(Date.init(timeIntervalSinceReferenceDate:))
     }
 
-    /// Takes all the files a photo needs now, in place of its failed and uploaded ones. A file that's already waiting stays as it is.
-    /// Returns the names of the exports the queue doesn't need anymore.
-    func add(_ files: [Upload.File], for localId: String, as state: Upload.State = .queued) throws -> Set<String> {
+    /// Takes all the files a photo needs now, in place of its failed and uploaded ones.
+    /// A file that's already waiting stays as it is, unless its asset ID changes, which queues it again.
+    /// Returns the names of the exports the queue doesn't need anymore. The index gets `stored` in the same transaction.
+    func add(
+        _ files: [Upload.File], for localId: String, as state: Upload.State = .queued, indexing stored: StoredAsset? = nil
+    ) throws -> Set<String> {
         var unneeded = Set(files.map(\.export))
         var changed: [String] = []
         try database.transaction {
@@ -146,7 +149,9 @@ actor BackupStore {
                 changed += try database.query(
                     """
                     INSERT INTO uploads (local_id, taken_at, asset_id, type, sha256, size, export, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT DO NOTHING RETURNING export
+                    ON CONFLICT DO UPDATE SET asset_id = excluded.asset_id, state = excluded.state, next_try_at = NULL
+                    WHERE asset_id <> excluded.asset_id
+                    RETURNING export
                     """,
                     [
                         localId, file.takenAt?.timeIntervalSinceReferenceDate, file.assetId,
@@ -154,6 +159,7 @@ actor BackupStore {
                     ]
                 ) { $0.text(0) ?? "" }
             }
+            if let stored { try write([stored]) }
             unneeded.subtract(try database.query("SELECT export FROM uploads WHERE local_id = ?", [localId]) { $0.text(0) ?? "" })
         }
         if !changed.isEmpty { tellWatchers(localId) }
