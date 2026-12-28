@@ -16,6 +16,8 @@ enum ExportError: Error {
 struct AssetExporter: Sendable {
     let folder: URL
     var manager = PHAssetResourceManager.default()
+    /// Gets how much of the photo has come from iCloud, from 0 to 1, and 0 once it's exported.
+    var downloaded: @Sendable (Double) -> Void = { _ in }
 
     /// Empty when the rules leave out every file the asset has.
     func export(_ asset: PHAsset, rules: BackupRules, stored: [StoredAsset.File]) async throws -> [ExportedFile] {
@@ -34,7 +36,9 @@ struct AssetExporter: Sendable {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             // The small file that describes the edit says whether the full-size ones changed. An original never does.
-            for resource in wanted.filter({ $0.type == .adjustmentData }) + wanted.filter({ $0.type != .adjustmentData }) {
+            let sorted = wanted.filter { $0.type == .adjustmentData } + wanted.filter { $0.type != .adjustmentData }
+            defer { downloaded(0) }
+            for (index, resource) in sorted.enumerated() {
                 guard let type = AssetDescription.FileType(resource.type) else { continue }
                 let isSameEdit = edit.contains { $0.description.sha256 == known[$0.description.type.rawValue] }
                 if type != .adjustmentData, !type.isFromEdit || isSameEdit, let sha256 = known[type.rawValue], let size = resource.dataSize, size > 0 {
@@ -43,7 +47,9 @@ struct AssetExporter: Sendable {
                 }
                 let name = UUID().uuidString
                 names.append(name)
-                let (size, sha256) = try await write(resource, to: folder.appending(path: name))
+                let (size, sha256) = try await write(resource, to: folder.appending(path: name)) { [downloaded, count = sorted.count] share in
+                    downloaded((Double(index) + share) / Double(count))
+                }
                 let file = ExportedFile(export: name, description: .init(resource, type, size: size, sha256: sha256.hex))
                 if type == .adjustmentData { edit.append(file) } else { files.append(file) }
             }
@@ -58,12 +64,15 @@ struct AssetExporter: Sendable {
         for name in exports { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
     }
 
-    private func write(_ resource: PHAssetResource, to url: URL) async throws -> (size: Int, sha256: SHA256Digest) {
+    private func write(
+        _ resource: PHAssetResource, to url: URL, downloaded: @escaping @Sendable (Double) -> Void
+    ) async throws -> (size: Int, sha256: SHA256Digest) {
         try Data().write(to: url, options: .withoutOverwriting)
         let output = Mutex(Output(file: try FileHandle(forWritingTo: url)))
         defer { output.withLock { try? $0.file.close() } }
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
+        options.progressHandler = downloaded
         let (finished, completion) = AsyncThrowingStream.makeStream(of: Void.self)
         let request = manager.requestData(for: resource, options: options) { piece in
             do {

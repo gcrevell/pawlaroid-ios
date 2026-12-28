@@ -1,9 +1,12 @@
 import Observation
 
-/// How much iOS has sent of the files it's uploading.
+/// How much iOS has sent of the files it's uploading, and how much of the next photo has come from iCloud.
 @MainActor @Observable
 final class UploadProgress {
     private(set) var sent: [Int: (upload: Upload, bytes: Int)] = [:]
+
+    /// From 0 to 1.
+    var downloaded = 0.0
 
     func record(_ upload: Upload, bytes: Int) { sent[upload.id] = (upload, bytes) }
 

@@ -38,6 +38,19 @@ final class AssetExporterTests {
         #expect(manager.log.withLock { $0.networkAllowed } == [true, true])
     }
 
+    @Test("What has come from iCloud is a share of the whole photo, and goes back to none after it")
+    func downloaded() async throws {
+        let manager = FakeResourceManager([
+            .photo: [.downloaded(0.5), .downloaded(1), .piece("photo"), .end(nil)], .pairedVideo: [.downloaded(0.5), .piece("video"), .end(nil)],
+        ])
+        let shares = Mutex<[Double]>([])
+
+        _ = try await AssetExporter(folder: folder, manager: manager) { share in shares.withLock { $0.append(share) } }
+            .export([FakeResource(.photo), FakeResource(.pairedVideo)], rules: rules)
+
+        #expect(shares.withLock { $0 } == [0.25, 0.5, 0.75, 0])
+    }
+
     @Test("A failure partway deletes the photo's files, and only a lost connection is worth another try", arguments: [
         (PHPhotosError(.networkError), true),
         (NSError(domain: "iCloud", code: 1, userInfo: [NSUnderlyingErrorKey: URLError(.notConnectedToInternet)]), true),
@@ -104,7 +117,7 @@ final class FakeResource: PHAssetResource {
 /// Plays each type's steps on a queue of its own, like PhotoKit. A request whose steps don't end never completes.
 final class FakeResourceManager: PHAssetResourceManager, @unchecked Sendable {
     enum Step {
-        case piece(String), end((any Error)?), cancelTask
+        case piece(String), downloaded(Double), end((any Error)?), cancelTask
         /// Makes the open file in the folder refuse writes.
         case breakFile(URL)
     }
@@ -129,11 +142,12 @@ final class FakeResourceManager: PHAssetResourceManager, @unchecked Sendable {
         dataReceivedHandler: @escaping (Data) -> Void, completionHandler: @escaping ((any Error)?) -> Void
     ) -> PHAssetResourceDataRequestID {
         let steps = steps[resource.type] ?? []
-        nonisolated(unsafe) let (receive, complete) = (dataReceivedHandler, completionHandler)
+        nonisolated(unsafe) let (receive, complete, report) = (dataReceivedHandler, completionHandler, options?.progressHandler)
         queue.async { [self] in
             for step in steps {
                 switch step {
                 case .piece(let text): receive(Data(text.utf8))
+                case .downloaded(let share): report?(share)
                 case .end(let error): complete(error)
                 case .cancelTask:
                     while log.withLock({ $0.cancelTask }) == nil { usleep(1000) }

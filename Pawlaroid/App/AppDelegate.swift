@@ -8,7 +8,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     private(set) lazy var background = BackgroundBackup(model: model)
     private lazy var backup = store.map { [progress] store in
         Backup(
-            store: store, library: DevicePhotoLibrary(), exporter: AssetExporter(folder: store.exports),
+            store: store, library: DevicePhotoLibrary(),
+            exporter: AssetExporter(folder: store.exports) { share in Task { @MainActor in progress.downloaded = share } },
             makeAPI: { session in URL(string: session.origin).map { APIClient(origin: $0, token: session.token) } },
             makeUploads: { finished in
                 UploadSession(store: store, sessionStore: KeychainSessionStore(), sent: { await progress.record($0, bytes: $1) }) {
