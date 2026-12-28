@@ -4,9 +4,10 @@ import SwiftUI
 
 struct PhotoGrid<Top: View>: UIViewControllerRepresentable {
     let photos: GridPhotos
+    let statuses: PhotoStatuses
     @ViewBuilder let top: Top
 
-    func makeUIViewController(context: Context) -> PhotoGridController { PhotoGridController() }
+    func makeUIViewController(context: Context) -> PhotoGridController { PhotoGridController(statuses: statuses) }
 
     func updateUIViewController(_ controller: PhotoGridController, context: Context) {
         controller.show(photos, top: UIHostingConfiguration { top.fixedSize(horizontal: false, vertical: true) }.margins(.all, 0).minSize(width: 0, height: 0))
@@ -15,15 +16,20 @@ struct PhotoGrid<Top: View>: UIViewControllerRepresentable {
 
 final class PhotoGridController: UICollectionViewController, UICollectionViewDataSourcePrefetching {
     private var photos: GridPhotos?
+    private let statuses: PhotoStatuses
     private var top: (any UIContentConfiguration)?
     private let images = PHCachingImageManager()
     private var thumbnailSize = CGSize.zero
     /// PhotoKit gives even a cached thumbnail a frame late, so without these a reload would flash.
     private var thumbnailsBeforeReload: [PHAsset: UIImage] = [:]
 
-    init() { super.init(collectionViewLayout: PhotoGridLayout.make()) }
+    init(statuses: PhotoStatuses) {
+        self.statuses = statuses
+        super.init(collectionViewLayout: PhotoGridLayout.make())
+        statuses.cells = { [weak self] in self?.collectionView.visibleCells.compactMap { $0 as? PhotoCell } ?? [] }
+    }
 
-    required init?(coder: NSCoder) { fatalError("PhotoGridController is only made in code. Call init().") }
+    required init?(coder: NSCoder) { fatalError("PhotoGridController is only made in code. Call init(statuses:).") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -48,6 +54,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
             images.stopCachingImagesForAllAssets()
             collectionView.reloadData(after: { self.photos = photos }, newIndexPath: { shown?.asset(at: $0).flatMap(photos.indexPath) })
             thumbnailsBeforeReload = [:]
+            statuses.lookAgain()
         } else {
             if photos.assets !== self.photos?.assets {
                 self.photos = photos
@@ -96,6 +103,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     private func configure(_ cell: PhotoCell, at indexPath: IndexPath) {
         guard let asset = photos?.asset(at: indexPath) else { return }
         cell.photo = asset
+        cell.status = statuses[asset]
         cell.hasSmallBadge = PhotoGridLayout.across(width: collectionView.bounds.width, idiom: traitCollection.userInterfaceIdiom) > 3
         if let thumbnail = thumbnailsBeforeReload[asset] { cell.thumbnail.image = thumbnail }
         cell.show { [images] show in
@@ -120,6 +128,12 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
 
     func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
         images.stopCachingImages(for: indexPaths.compactMap { photos?.asset(at: $0) }, targetSize: thumbnailSize, contentMode: .aspectFill, options: nil)
+    }
+
+    override func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard let cell = cell as? PhotoCell else { return }
+        cell.status = cell.photo.flatMap { statuses[$0] }
+        statuses.lookUpNewCells()
     }
 
     override func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
