@@ -17,10 +17,10 @@ enum PhotoStatus: CaseIterable, Sendable {
             // With no settings, the rules ask for every file a photo has, so one with all of those is stored whatever they say.
             let rules = BackupRules(settings: settings ?? BackupSettings(sections: []))
             let files = rules.storedTypes(from: availableTypes())
-            // A photo the settings skip isn't backed up again, so its date can move on.
+            // A photo the settings skip isn't backed up again, so it can have edits the server is missing.
             let isSkipped = rules.settingSkipping(photo) != nil
             if let stored, isSkipped || stored.isCurrent(for: photo.modifiedAt), !files.isEmpty,
-               files.isSubset(of: stored.fileTypes(for: photo.modifiedAt)) {
+               files.isSubset(of: isSkipped ? stored.files.map(\.type) : stored.fileTypes(for: photo.modifiedAt)) {
                 self = .uploaded
             } else if settings == nil {
                 return nil
