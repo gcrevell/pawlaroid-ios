@@ -62,4 +62,6 @@ private final class FakePhotoLibrary: PhotoLibrary {
         batches.withLock { $0.append(localIds) }
         return Dictionary(uniqueKeysWithValues: localIds.map { ($0, mapping($0)) })
     }
+
+    func fileTypes(of localIds: [String]) -> [String: Set<PHAssetResourceType>] { [:] }
 }

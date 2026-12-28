@@ -8,6 +8,9 @@ protocol PhotoLibrary: Sendable {
 
     /// PhotoKit's own answer for each photo. Use `cloudIds(of:)`, since asking for many at once can take minutes.
     func cloudIdMappings(of localIds: [String]) -> [String: Result<String, any Error>]
+
+    /// Leaves out photos that aren't in the library anymore.
+    func fileTypes(of localIds: [String]) -> [String: Set<PHAssetResourceType>]
 }
 
 extension PhotoLibrary {
@@ -54,6 +57,15 @@ struct DevicePhotoLibrary: PhotoLibrary {
 
     func cloudIdMappings(of localIds: [String]) -> [String: Result<String, any Error>] {
         PHPhotoLibrary.shared().cloudIdentifierMappings(forLocalIdentifiers: localIds).mapValues { $0.map(\.archivalStringValue) }
+    }
+
+    func fileTypes(of localIds: [String]) -> [String: Set<PHAssetResourceType>] {
+        var types: [String: Set<PHAssetResourceType>] = [:]
+        // Without settings to go by, the options take every photo.
+        PHAsset.fetchAssets(withLocalIdentifiers: localIds, options: Self.options(for: BackupSettings(sections: []))).enumerateObjects { photo, _, _ in
+            types[photo.localIdentifier] = Set(PHAssetResource.assetResources(for: photo).map(\.type))
+        }
+        return types
     }
 
     static func options(for settings: BackupSettings?) -> PHFetchOptions {

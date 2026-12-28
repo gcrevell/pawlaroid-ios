@@ -1,4 +1,4 @@
-import Foundation
+import Photos
 import SQLite3
 
 actor BackupStore {
@@ -37,6 +37,14 @@ actor BackupStore {
         """
         CREATE TABLE full_sync (finished_at REAL) STRICT;
         INSERT INTO full_sync VALUES (NULL)
+        """,
+        """
+        CREATE TABLE known_photos (
+            local_id TEXT PRIMARY KEY,
+            cloud_id TEXT,
+            modified_at REAL,
+            file_types TEXT NOT NULL
+        ) STRICT
         """,
     ]
 
@@ -136,6 +144,34 @@ actor BackupStore {
 
     func lastFullSync() throws -> Date? {
         try database.query("SELECT finished_at FROM full_sync") { $0.double(0) }[0].map(Date.init(timeIntervalSinceReferenceDate:))
+    }
+
+    /// By local ID. Leaves out photos nobody has asked PhotoKit about.
+    func knownPhotos(localIds: [String]) throws -> [String: KnownPhoto] {
+        let decoder = JSONDecoder()
+        let photos = try database.query(
+            "SELECT local_id, cloud_id, modified_at, file_types FROM known_photos WHERE local_id IN (SELECT value FROM json_each(?))",
+            [json(localIds)]
+        ) { row in
+            KnownPhoto(
+                localId: row.text(0) ?? "",
+                cloudId: row.text(1),
+                modifiedAt: row.double(2).map(Date.init(timeIntervalSinceReferenceDate:)),
+                fileTypes: Set(try decoder.decode([Int].self, from: Data((row.text(3) ?? "").utf8)).compactMap(PHAssetResourceType.init))
+            )
+        }
+        return Dictionary(uniqueKeysWithValues: photos.map { ($0.localId, $0) })
+    }
+
+    func remember(_ photos: [KnownPhoto]) throws {
+        try database.transaction {
+            for photo in photos {
+                try database.run(
+                    "INSERT OR REPLACE INTO known_photos (local_id, cloud_id, modified_at, file_types) VALUES (?, ?, ?, ?)",
+                    [photo.localId, photo.cloudId, photo.modifiedAt?.timeIntervalSinceReferenceDate, json(photo.fileTypes.map(\.rawValue))]
+                )
+            }
+        }
     }
 
     /// Takes all the files a photo needs now, in place of its failed and uploaded ones.
