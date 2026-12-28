@@ -635,6 +635,23 @@ struct AppModelTests {
         #expect(model.connection == .connected(version: "2026.11.3"))
     }
 
+    @Test("The server's version stays while it's not reachable, and goes when the session ends", .timeLimit(.minutes(1)))
+    func lastKnownServerVersion() async {
+        let server = FakeServer()
+        let model = signedInModel(server)
+        #expect(model.serverVersion == nil)
+        await model.checkSession()
+        #expect(model.serverVersion == "2026.11.3")
+
+        server.answers.me = .failure(APIError.unreachable)
+        await model.checkSession()
+        #expect(model.connection == .notReachable)
+        #expect(model.serverVersion == "2026.11.3")
+
+        await model.signOut()
+        #expect(model.serverVersion == nil)
+    }
+
     @Test("The check runs once each time the app comes to the front", .timeLimit(.minutes(1)))
     func checkOnComingToFront() async throws {
         let server = FakeServer()
