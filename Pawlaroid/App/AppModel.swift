@@ -520,6 +520,8 @@ final class AppModel {
             saveFailed = true
             return
         }
+        // An earlier account's session that couldn't be read never signed out.
+        backup?.signOut()
         phase = .signedIn(session)
     }
 

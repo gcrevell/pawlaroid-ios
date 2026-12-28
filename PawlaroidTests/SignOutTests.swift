@@ -56,6 +56,44 @@ struct SignOutTests {
         #expect(try rows() == 0)
     }
 
+    @Test("Pairing after a session that couldn't be read starts with a full sync, not the earlier account's photos")
+    func unreadableSession() async throws {
+        let backup = phone.backup()
+        _ = try await startUploading(backup)
+        phone.sessionStore.failures.withLock { $0 = 1 }
+        let model = AppModel(sessionStore: phone.sessionStore, backup: backup)
+        let user = User(id: 2, username: "sam", isAdmin: false, createdAt: "")
+        model.phase = .confirmPairing(
+            .init(address: try ServerAddress("192.168.1.20:7875"), info: ServerInfo(version: "1", setupNeeded: false)),
+            SignInAnswer(user: user, token: "new", device: .init(id: 2, name: "iPhone")))
+
+        model.confirm()
+        model.startBackup()
+
+        try await phone.wait { !backup.isRunning }
+        #expect(phone.steps.count { $0 == "all assets" } == 2)
+        #expect(try await phone.store.cutOffPhotos(localIds: ["2"]) == [])
+    }
+
+    @Test("Signing in while the old account's backup is still running deletes that one's photos and keeps the new one's")
+    func signedInAtOnce() async throws {
+        let backup = phone.backup(), session = try #require(try phone.sessionStore.read())
+        phone.library.photos = [.made("old")]
+        phone.duringExport = { [phone] in
+            guard $0 == "old" else { return }
+            phone.library.photos = [.made("new")]
+            backup.signOut()
+            backup.start(for: session)
+        }
+
+        backup.start(for: session)
+        try await phone.wait { !backup.isRunning }
+
+        #expect(phone.steps.count { $0 == "all assets" } == 2)
+        #expect(try await phone.store.uploadStates(localIds: ["old", "new"]).keys.sorted() == ["new"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: phone.store.exports.path).count == 1)
+    }
+
     /// Leaves a row in every table.
     private func startUploading(_ backup: Backup) async throws -> Upload {
         phone.library.photos = [.made("1")]
