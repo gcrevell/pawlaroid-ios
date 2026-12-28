@@ -30,4 +30,9 @@ struct BackupRules: Sendable {
         }
         return types
     }
+
+    /// The same files, by the names the server gives their types.
+    func storedTypes(from available: Set<PHAssetResourceType>) -> Set<String> {
+        Set(fileTypes(from: available).compactMap(AssetDescription.FileType.init).map(\.rawValue))
+    }
 }
