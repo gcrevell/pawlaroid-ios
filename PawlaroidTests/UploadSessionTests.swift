@@ -189,13 +189,33 @@ final class UploadSessionTests {
     func nextTry() async throws {
         let stub = StubServer(status: 201)
         let uploads = uploads(to: stub)
-        let later = try await add("later")
-        try await store.move(later.id, to: .queued, nextTryAt: .now + 0.3)
+        let later = try await add("later"), due = Date.now + 0.3
+        try await store.move(later.id, to: .queued, nextTryAt: due)
 
         try await uploads.start()
-        #expect(stub.requests.isEmpty)
 
         #expect(await next(1).map(\.upload.localId) == ["later"])
+        #expect(Date.now >= due)
+    }
+
+    @Test("An answer can stop the uploads, and its own file is left as the answer had it")
+    func stoppedByAnswer() async throws {
+        let stub = StubServer(status: 507)
+        let (stopped, stop) = AsyncStream.makeStream(of: Void.self)
+        let session = Mutex<UploadSession?>(nil)
+        let uploads = UploadSession(store: store, sessionStore: sessionStore, configuration: stub.configuration) { [store] in
+            try? await store.move($0.upload.id, to: .failed)
+            try? await session.withLock { $0 }?.stop()
+            stop.yield()
+        }
+        session.withLock { $0 = uploads }
+        _ = try await add("a")
+
+        try await uploads.start()
+        for await _ in stopped.prefix(1) {}
+
+        #expect(try await store.uploadStates(localIds: ["a"]) == ["a": .failed])
+        session.withLock { $0 = nil }
     }
 
     @Test("A late answer reaches only its own photo, and one for an earlier sign-in has the file sent again")

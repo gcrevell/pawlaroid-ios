@@ -287,6 +287,14 @@ actor BackupStore {
         ) { $0.text(0) ?? "" }.forEach(tellWatchers)
     }
 
+    /// Leaves alone the ones that aren't uploading anymore.
+    func requeue(_ ids: Set<Int>) throws {
+        try database.query(
+            "UPDATE uploads SET state = ? WHERE state = ? AND id IN (SELECT value FROM json_each(?)) RETURNING local_id",
+            [Upload.State.queued.rawValue, Upload.State.uploading.rawValue, json(ids)]
+        ) { $0.text(0) ?? "" }.forEach(tellWatchers)
+    }
+
     /// Leaves out photos that aren't in the queue.
     func uploadStates(localIds: [String]) throws -> [String: Upload.State] {
         let states = try database.query(

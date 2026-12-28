@@ -64,7 +64,9 @@ actor UploadSession {
         isStopped = true
         nextTry?.cancel()
         try await afterLastChange {
-            for id in try await $0.cancelStrayTasks(for: nil) { try await $0.store.move(id, to: .queued) }
+            // Should the write fail, the next start queues what's left without a task.
+            $0.hasMatched = false
+            try await $0.store.requeue($0.cancelStrayTasks(for: nil))
         }
     }
 
@@ -93,7 +95,7 @@ actor UploadSession {
         let withoutTask = try await cancelStrayTasks(for: account)
         // After that, a row with no task has most likely just finished, and its answer is on the way.
         if !hasMatched || account != self.account {
-            for id in withoutTask { try await store.move(id, to: .queued) }
+            try await store.requeue(withoutTask)
             self.account = account
             hasMatched = true
         }
