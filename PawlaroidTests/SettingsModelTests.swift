@@ -102,7 +102,7 @@ struct SettingsModelTests {
     }
 
     @Test("A refusal and a lost connection each put the old value back and keep the reason until the next change", arguments: [
-        (refusal, true), (.server(nil, status: 500), true), (.unreachable, false), (.notPawlaroid, false),
+        (refusal, true), (.server(nil, status: 500), true), (.unreachable, false), (.notPawlaroid, false), (.server(nil, status: 502), false),
     ])
     func failedSave(failure: APIError, isReachable: Bool) async {
         await model.load()
@@ -142,6 +142,43 @@ struct SettingsModelTests {
         await retry.value
         #expect(try !model.isLocked(recordings))
         #expect(try recordings.value == .bool(value))
+    }
+
+    @Test("Losing the server locks every setting without a reason of its own, and a later answer unlocks them", arguments: [
+        (APIError.unreachable, true), (.notPawlaroid, true), (.server(nil, status: 502), true), (refusal, false),
+    ])
+    func lostServer(failure: APIError, locks: Bool) async {
+        await model.load()
+        var settings: [Setting] { model.sections.flatMap(\.settings) }
+        api.loadFailure = failure
+        await model.load()
+        #expect(settings.map(model.isLocked) == settings.map { _ in locks })
+        #expect(settings.allSatisfy { model.reasonOff(for: $0) == nil })
+        #expect(model.settings == example)
+        api.loadFailure = nil
+        await model.load()
+        #expect(!settings.contains(where: model.isLocked))
+        let save = model.change(.videos, to: .bool(false))
+        await api.answerSave(failing: failure)
+        await save.value
+        #expect(settings.map(model.isLocked) == settings.map { _ in locks })
+    }
+
+    @Test("A change still in its pause when a load loses the server is undone with its reason, and a later answer unlocks it")
+    func lostServerDuringPause() async {
+        let model = SettingsModel(api: api, pause: .milliseconds(20))
+        await model.load()
+        model.changeAfterPause(.fullSyncDays, to: .number(8))
+        api.loadFailure = .unreachable
+        await model.load()
+        await api.answerSave(failing: .unreachable)
+        while model.saveProblems.isEmpty { await Task.yield() }
+        #expect(model.settings == example)
+        #expect(model.saveProblems == [.fullSyncDays: .unreachable])
+        #expect(!model.isReachable)
+        api.loadFailure = nil
+        await model.load()
+        #expect(model.isReachable)
     }
 
     @Test("Picking a choice shows the server's warning for it, and a failed save goes back to the old choice", arguments: [nil, refusal])
@@ -306,6 +343,33 @@ struct SettingsModelTests {
         #expect(model.saveProblems == [.screenshots: refusal])
     }
 
+    private func window(showing host: UIViewController) throws -> UIWindow {
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.rootViewController = host
+        window.isHidden = false
+        return window
+    }
+
+    @Test("Without the server, VoiceOver says every control is dimmed, and why")
+    func lockedControls() async throws {
+        func buttons(in object: NSObject) -> [NSObject] {
+            let isButton = object.isAccessibilityElement && !object.accessibilityTraits.isDisjoint(with: [.button, .toggleButton])
+            let elements = object.accessibilityElements ?? (object as? UIView)?.subviews ?? []
+            return (isButton ? [object] : []) + elements.compactMap { $0 as? NSObject }.flatMap(buttons)
+        }
+        await model.load()
+        let window = try window(showing: UIHostingController(rootView: BackupSettingsView().environment(model).environment(\.scenePhase, .inactive)))
+        defer { window.isHidden = true }
+        while buttons(in: window).count < 8 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!buttons(in: window).contains { $0.accessibilityTraits.contains(.notEnabled) })
+        api.loadFailure = .unreachable
+        await model.load()
+        try await Task.sleep(for: .milliseconds(500))
+        let locked = buttons(in: window)
+        #expect(locked.count == 8)
+        #expect(locked.allSatisfy { $0.accessibilityTraits.contains(.notEnabled) && $0.accessibilityHint == "Can't reach your server" })
+    }
+
     @Test("Popping the Backup settings page forgets its failures, and still saves a waiting change")
     func poppingThePage() async throws {
         func root(_ path: [Int]) -> some View {
@@ -315,9 +379,7 @@ struct SettingsModelTests {
             .environment(model).environment(\.scenePhase, .active)
         }
         let host = UIHostingController(rootView: root([1]))
-        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
-        window.rootViewController = host
-        window.isHidden = false
+        let window = try window(showing: host)
         defer { window.isHidden = true }
         while model.settings == nil { try await Task.sleep(for: .milliseconds(10)) }
         let save = model.change(.videos, to: .bool(false))

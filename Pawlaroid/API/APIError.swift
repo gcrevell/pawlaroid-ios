@@ -8,6 +8,14 @@ enum APIError: Error, Equatable, Sendable {
     case rejected(String?, status: Int, code: String? = nil)
     case server(String?, status: Int, code: String? = nil)
 
+    /// Whether nothing answered, or only a proxy in front of the server did.
+    var isLostServer: Bool {
+        switch self {
+        case .unreachable, .notPawlaroid, .server(_, status: 502...504, _): true
+        default: false
+        }
+    }
+
     var message: String {
         switch self {
         case .notPawlaroid:

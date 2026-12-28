@@ -11,6 +11,7 @@ struct SettingView: View {
             control
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .disabled(model.isLocked(setting))
+                .accessibilityHint(model.lockedHint)
                 .overlayPreferenceValue(InfoPlace.self) { place in
                     if let place, let info = setting.info {
                         GeometryReader { row in
@@ -22,7 +23,7 @@ struct SettingView: View {
                     }
                 }
             if let problem = model.saveProblems[setting.key] {
-                Callout(.error, title: "Couldn't save \(setting.name)", message: problem.message)
+                Callout(.error, title: "Couldn't save \(setting.name)", message: problem.isLostServer ? "Once the server answers, check it and try again." : problem.message)
             }
         }
         .padding(.vertical, 11)
