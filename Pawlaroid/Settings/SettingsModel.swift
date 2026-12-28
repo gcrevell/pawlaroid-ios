@@ -18,9 +18,12 @@ final class SettingsModel {
     private let api: any SettingsAPI
     private var answerCount = 0
     private var lastSave: Task<Void, Never>?
+    private let pause: Duration
+    private var pauses: [SettingKey: Task<Void, Never>] = [:]
 
-    init(api: any SettingsAPI) {
+    init(api: any SettingsAPI, pause: Duration = .milliseconds(600)) {
         self.api = api
+        self.pause = pause
     }
 
     var settings: BackupSettings? {
@@ -52,15 +55,42 @@ final class SettingsModel {
     /// Saves go one at a time, so the server gets them in order and no answer is older than the one before it.
     @discardableResult
     func change(_ key: SettingKey, to value: SettingValue) -> Task<Void, Never> {
-        let change = Change(value: value)
-        unsaved[key] = change
-        saveProblems[key] = nil
+        let change = show(value, for: key)
         let save = Task { [lastSave] in
             await lastSave?.value
             await send(change, for: key)
         }
         lastSave = save
         return save
+    }
+
+    /// Shows the value now, and saves it once no other change to the setting has come for a moment.
+    func changeAfterPause(_ key: SettingKey, to value: SettingValue) {
+        show(value, for: key)
+        pauses[key] = Task {
+            try? await Task.sleep(for: pause)
+            if !Task.isCancelled { endPause(for: key) }
+        }
+    }
+
+    /// Saves the changes still in their pause, and returns the last save under way.
+    func endPauses() -> Task<Void, Never>? {
+        for key in pauses.keys { endPause(for: key) }
+        return lastSave
+    }
+
+    private func endPause(for key: SettingKey) {
+        pauses.removeValue(forKey: key)?.cancel()
+        if let value = unsaved[key]?.value { change(key, to: value) }
+    }
+
+    @discardableResult
+    private func show(_ value: SettingValue, for key: SettingKey) -> Change {
+        let change = Change(value: value)
+        pauses.removeValue(forKey: key)?.cancel()
+        unsaved[key] = change
+        saveProblems[key] = nil
+        return change
     }
 
     func forgetSaveProblems() {
