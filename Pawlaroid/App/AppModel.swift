@@ -181,7 +181,10 @@ final class AppModel {
         self.makeClient = makeClient
         self.installID = installID
         self.readPairLink = readPairLink
-        phase = (try? sessionStore.read()).map(Phase.signedIn) ?? .setup
+        let saved = Result { try sessionStore.read() }
+        phase = (try? saved.get()).map(Phase.signedIn) ?? .setup
+        // The app can be closed before it has deleted everything.
+        if case .success(nil) = saved { backup?.signOut() }
     }
 
     var step: Step {
@@ -473,7 +476,7 @@ final class AppModel {
     }
 
     private func endSession(_ session: SavedSession) {
-        backup?.stop()
+        backup?.signOut()
         try? sessionStore.delete()
         checkedServer = nil
         connection = nil
@@ -517,6 +520,8 @@ final class AppModel {
             saveFailed = true
             return
         }
+        // An earlier account's session that couldn't be read never signed out.
+        backup?.signOut()
         phase = .signedIn(session)
     }
 

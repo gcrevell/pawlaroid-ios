@@ -15,7 +15,7 @@ Each time Pawlaroid comes to the front, signed in and with access to your photos
 
 It stops exporting while 100 files or 2 GB wait to upload, so that exports don't fill your phone. When the server doesn't answer or is full, it stops until the next time the app comes to the front. While the server can't be reached, iOS keeps trying to send the files it already has.
 
-A list of what the server has, the queue and the exported files stay on the phone, in the app's own storage. An export is deleted once it's uploaded. None of it goes in the phone's iCloud backup, and your photo library is never changed.
+A list of what the server has, the queue and the exported files stay on the phone, in the app's own storage. An export is deleted once it's uploaded. None of it goes in the phone's iCloud backup, and your photo library is never changed. Signing out, or pairing with another server, stops the backup and deletes all of it. Photos already on the server stay there.
 
 ## Requirements
 

@@ -96,6 +96,22 @@ actor BackupStore {
         return database
     }
 
+    /// For when an account signs out, since the next one's photos and server can be others.
+    func deleteEverything() throws {
+        defer { tellWatchers(nil) }
+        try? FileManager.default.removeItem(at: exports)
+        do {
+            try database.transaction {
+                for table in ["stored_assets", "uploads", "known_photos", "described_photos", "refused_photos"] {
+                    try database.run("DELETE FROM \(table)")
+                }
+                try database.run("UPDATE full_sync SET finished_at = NULL")
+            }
+        } catch {
+            database = try Self.startedOver(file, exports: exports)
+        }
+    }
+
     /// Like the server's lookup, a local ID finds only an asset that has no cloud ID.
     func assets(cloudIds: [String], localIds: [String]) throws -> [StoredAsset] {
         try assets(
@@ -343,10 +359,13 @@ actor BackupStore {
     }
 
     /// Returns whether it's the first time for the photo since it last had nothing left to upload.
+    /// An upload that isn't in the queue anymore, as after signing out, leaves no mark.
     func refuse(_ upload: Upload) throws -> Bool {
         var isFirst = false
         try database.transaction {
-            isFirst = try !database.query("INSERT OR IGNORE INTO refused_photos VALUES (?) RETURNING 1", [upload.localId]) { _ in }.isEmpty
+            isFirst = try !database.query(
+                "INSERT OR IGNORE INTO refused_photos SELECT local_id FROM uploads WHERE id = ? RETURNING 1", [upload.id]
+            ) { _ in }.isEmpty
             try move(upload.id, to: .failed)
         }
         return isFirst

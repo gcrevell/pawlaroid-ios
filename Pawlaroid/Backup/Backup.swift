@@ -55,7 +55,14 @@ final class Backup {
         }
     }
 
-    func stop() { stop(nil) }
+    /// Leaves nothing of the account's backup on the phone. The next `start` waits for that.
+    func signOut() {
+        stop(nil)
+        last = Task { [last, store] in
+            await last?.value
+            try? await store.deleteEverything()
+        }
+    }
 
     private func stop(_ problem: Problem?) {
         self.problem = problem
