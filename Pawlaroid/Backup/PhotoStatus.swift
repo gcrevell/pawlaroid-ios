@@ -16,10 +16,10 @@ enum PhotoStatus: CaseIterable, Sendable {
         case .uploaded, nil:
             // With no settings, the rules ask for every file a photo has, so one with all of those is stored whatever they say.
             let rules = BackupRules(settings: settings ?? BackupSettings(sections: []))
-            let files = Set(rules.fileTypes(from: availableTypes()).compactMap(AssetDescription.FileType.init).map(\.rawValue))
+            let files = rules.storedTypes(from: availableTypes())
             // A photo the settings skip isn't backed up again, so its date can move on.
             let isSkipped = rules.settingSkipping(photo) != nil
-            if let stored, isSkipped || stored.isCurrent(for: photo), !files.isEmpty, files.isSubset(of: stored.files.map(\.type)) {
+            if let stored, isSkipped || stored.isCurrent(for: photo.modifiedAt), !files.isEmpty, files.isSubset(of: stored.files.map(\.type)) {
                 self = .uploaded
             } else if settings == nil {
                 return nil
@@ -40,15 +40,14 @@ struct PhotoStatusLookup: Sendable {
         let uploads = try await store.uploadStates(localIds: photos.map(\.localIdentifier))
         let settled = photos.map(\.localIdentifier).filter { [nil, .uploaded].contains(uploads[$0]) }
         let cloudIds = settled.isEmpty ? [:] : try await cloudIds(settled)
-        let stored = try await store.assets(cloudIds: cloudIds.values.compactMap(\.self), localIds: settled)
+        let stored = StoredAssets(try await store.assets(cloudIds: cloudIds.values.compactMap(\.self), localIds: settled))
 
         var statuses: [String: PhotoStatus?] = [:]
         for photo in photos {
             let localId = photo.localIdentifier, upload = uploads[localId], cloudId = cloudIds[localId]
             if cloudId == nil, settled.contains(localId) { continue }
-            let match = stored.first { $0.cloudId != nil && $0.cloudId == cloudId } ?? stored.first { $0.cloudId == nil && $0.localId == localId }
             statuses[localId] = .some(PhotoStatus(
-                of: LibraryPhoto(photo), upload: upload, stored: match, settings: settings, availableTypes: availableTypes(photo)))
+                of: LibraryPhoto(photo), upload: upload, stored: stored[localId, cloudId ?? nil], settings: settings, availableTypes: availableTypes(photo)))
         }
         return statuses
     }
@@ -74,13 +73,5 @@ struct PhotoStatusLookup: Sendable {
         }, calendar: .current)
         let unknown = localIds.filter { uploads[$0] == nil && !stored.contains($0) && !knownCloudIds.keys.contains($0) }
         return (timeline, cloudIdsLeft.isEmpty ? [] : unknown)
-    }
-}
-
-private extension StoredAsset {
-    /// The server keeps milliseconds.
-    func isCurrent(for photo: LibraryPhoto) -> Bool {
-        guard let stored = modifiedAt, let modified = photo.modifiedAt else { return modifiedAt == photo.modifiedAt }
-        return abs(stored.timeIntervalSince(modified)) < 0.001
     }
 }

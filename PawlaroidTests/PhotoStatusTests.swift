@@ -48,6 +48,7 @@ final class PhotoStatusTests {
     func changedSince() {
         #expect(status(stored: ["photo"], storedAt: FakePhoto.modified - 0.0004) == .uploaded)
         #expect(status(stored: ["photo"], storedAt: FakePhoto.modified - 1) == .queued)
+        #expect(status(stored: ["photo"], storedAt: FakePhoto.modified + 1) == .uploaded)
         #expect(status(stored: ["photo"], storedAt: nil) == .queued)
         #expect(status(upload: .uploaded, stored: ["photo"], storedAt: FakePhoto.modified - 1) == .queued)
     }

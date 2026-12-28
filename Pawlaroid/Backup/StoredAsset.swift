@@ -12,3 +12,23 @@ struct StoredAsset: Codable, Equatable, Sendable {
     let modifiedAt: Date?
     let files: [File]
 }
+
+extension StoredAsset {
+    /// A newer date on the server is another device's, and this one's copy has nothing to add. The server keeps milliseconds.
+    func isCurrent(for modifiedAt: Date?) -> Bool {
+        guard let stored = self.modifiedAt, let modifiedAt else { return self.modifiedAt == modifiedAt }
+        return modifiedAt.timeIntervalSince(stored) < 0.001
+    }
+}
+
+/// Finds a photo's asset the way the server does: by its cloud ID, or by its local ID when the asset has no cloud ID.
+struct StoredAssets {
+    private let byCloudId: [String: StoredAsset], byLocalId: [String: StoredAsset]
+
+    init(_ assets: [StoredAsset]) {
+        byCloudId = Dictionary(assets.compactMap { asset in asset.cloudId.map { ($0, asset) } }) { first, _ in first }
+        byLocalId = Dictionary(assets.filter { $0.cloudId == nil }.map { ($0.localId, $0) }) { first, _ in first }
+    }
+
+    subscript(localId: String, cloudId: String?) -> StoredAsset? { cloudId.flatMap { byCloudId[$0] } ?? byLocalId[localId] }
+}
