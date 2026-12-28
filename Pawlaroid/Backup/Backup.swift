@@ -55,10 +55,12 @@ final class Backup {
         last = Task { [last] in
             await last?.value
             repeat {
+                if Task.isCancelled { return }
+                self.problem = nil
                 (needsAnotherPass, wasStartedAgain) = (false, false)
                 let problem = await self.problem(running: self.isShort ? pass.shortened : pass)
                 if Task.isCancelled { return }
-                self.problem = problem
+                if let problem { self.problem = problem } else { try? await store.finishBackup() }
             } while needsAnotherPass || wasStartedAgain
             isRunning = false
         }
@@ -128,7 +130,11 @@ final class Backup {
     }
 
     private func finished(_ upload: FinishedUpload) async {
+        if upload.status == nil, problem == nil { problem = .notReachable }
         switch try? await UploadAnswers(store: store, exporter: exporter).handle(upload) {
+        case .stored where problem == .notReachable:
+            problem = nil
+            if let session { start(for: session) }
         case .tryAgain: try? await uploads.start()
         case .prepareAgain:
             needsAnotherPass = true
