@@ -5,6 +5,8 @@ import Testing
 @testable import Pawlaroid
 
 final class PreparePhotoTests {
+    typealias Files = KeyValuePairs<AssetDescription.FileType, String>
+
     let folder = URL.temporaryDirectory.appending(path: "PreparePhotoTests-\(UUID().uuidString)", directoryHint: .isDirectory)
     let store: BackupStore
     let rules = BackupRules(settings: BackupSettings(sections: []))
@@ -159,6 +161,87 @@ final class PreparePhotoTests {
         #expect(exports() == [])
     }
 
+    @Test("Marking a photo as a favorite describes all of its files, but exports at most the edit's description", arguments: [
+        ([.photo: "still"], []), ([.photo: "still", .fullSizePhoto: "edit", .adjustmentData: "crop"], [.adjustmentData]),
+    ] as [(Files, [PHAssetResourceType])])
+    func favorite(files: Files, exported: [PHAssetResourceType]) async throws {
+        let change = try await change(from: files, to: files)
+
+        #expect(change.outcome == .stored)
+        #expect(change.exported == exported)
+        #expect(change.described == hashes(files))
+        #expect(try await state() == nil)
+        #expect(exports() == [])
+        #expect(try await indexed() == stored(files))
+    }
+
+    @Test("A second edit of a Live Photo uploads both edited halves, and exports neither original")
+    func secondEdit() async throws {
+        let second: Files = [
+            .photo: "still", .pairedVideo: "video", .fullSizePhoto: "edit 2", .fullSizePairedVideo: "edited video 2", .adjustmentData: "crop 2",
+        ]
+
+        let change = try await change(
+            from: [.photo: "still", .pairedVideo: "video", .fullSizePhoto: "edit", .fullSizePairedVideo: "edited video", .adjustmentData: "crop"],
+            to: second)
+
+        #expect(change.outcome == .queued)
+        #expect(change.exported == [.adjustmentData, .fullSizePhoto, .fullSizePairedVideo])
+        #expect(change.described == hashes(second))
+        #expect(try await store.nextUploads(limit: 10).map(\.file.sha256) == second.dropFirst(2).map { hash($0.value) })
+    }
+
+    @Test("A revert describes only the original, and exports nothing the server has")
+    func revert() async throws {
+        let change = try await change(from: [.photo: "still", .fullSizePhoto: "edit", .adjustmentData: "crop"], to: [.photo: "still"])
+
+        #expect(change.outcome == .stored)
+        #expect(change.exported == [])
+        #expect(change.described == hashes([.photo: "still"]))
+    }
+
+    @Test("A revert under Just the edit uploads the original again")
+    func revertUnderJustTheEdit() async throws {
+        let change = try await change(
+            from: [.fullSizePhoto: "edit", .adjustmentData: "crop"], to: [.photo: "still"], settings: BackupSettings(off: [], edits: .edit))
+
+        #expect(change.outcome == .queued)
+        #expect(change.described == hashes([.photo: "still"]))
+        #expect(try await store.nextUploads(limit: 10).map(\.file.type) == ["photo"])
+    }
+
+    @Test("With several edits stored, or one still waiting, the edited files are exported to tell which one the photo has")
+    func unsureWhichEdit() async throws {
+        let photoNow: Files = [.photo: "still", .fullSizePhoto: "edit 2", .adjustmentData: "crop 2"]
+        let several = try await change(
+            from: [.photo: "still", .fullSizePhoto: "edit", .fullSizePhoto: "edit 2", .adjustmentData: "crop", .adjustmentData: "crop 2"], to: photoNow)
+        #expect(several.outcome == .stored)
+        #expect(several.exported == [.adjustmentData, .fullSizePhoto])
+
+        let file = Upload.File(takenAt: nil, assetId: 7, type: "fullSizePhoto", sha256: hash("edit 2"), size: 6, export: "waiting")
+        _ = try await store.add([file], for: photo.localIdentifier)
+        let waiting = try await change(from: [.photo: "still", .fullSizePhoto: "edit", .adjustmentData: "crop 2"], to: photoNow)
+        #expect(waiting.exported.contains(.fullSizePhoto))
+        #expect(try await store.nextUploads(limit: 10).map(\.file.export) == ["waiting"])
+    }
+
+    @Test("A stored file the server turns out not to have is exported after all")
+    func indexOutOfDate() async throws {
+        let files: Files = [.photo: "still", .pairedVideo: "video"]
+
+        #expect(try await change(from: files, to: files, api: FakeAssetAPI(stored: [.pairedVideo: "video"])).outcome == .queued)
+        #expect(try await store.nextUploads(limit: 10).map(\.file.type) == ["photo"])
+        #expect(exports().count == 1)
+    }
+
+    @Test("When a stored photo is refused, all of its files are marked failed")
+    func storedPhotoFails() async throws {
+        let files: Files = [.photo: "still", .pairedVideo: "video"]
+        #expect(try await change(from: files, to: files, api: FakeAssetAPI(failure: tooLarge)).outcome == .failed)
+        #expect(try await store.uploads(localIds: [photo.localIdentifier])[photo.localIdentifier]?.map(\.state) == [.failed, .failed])
+        #expect(exports() == [])
+    }
+
     @Test("The description has the photo's details")
     func details() async throws {
         let api = FakeAssetAPI()
@@ -207,6 +290,21 @@ final class PreparePhotoTests {
         return try await PreparePhoto(exporter: exporter, api: api, store: store).run(asset ?? photo, cloudId: "cloud:1", rules: rules)
     }
 
+    /// Prepares the photo with the real exporter, after the index and the server got `before`.
+    private func change(
+        from before: Files, to after: Files, settings: BackupSettings = BackupSettings(sections: []), api: FakeAssetAPI? = nil
+    ) async throws -> (outcome: PreparePhoto.Outcome, exported: [PHAssetResourceType], described: [[String]]) {
+        try await store.update([stored(before)])
+        let api = api ?? FakeAssetAPI(stored: before)
+        let resources = after.compactMap { file in ResourceExporter.types.first { AssetDescription.FileType($0) == file.key }.map { ($0, file.value) } }
+        let exporter = ResourceExporter(folder: store.exports, resources: resources)
+        let outcome = try await PreparePhoto(exporter: exporter, api: api, store: store)
+            .run(photo, cloudId: "cloud:1", rules: BackupRules(settings: settings))
+        return (outcome, exporter.manager.log.withLock { $0.asked }, api.declared.last?.files.map { [$0.type.rawValue, $0.sha256] } ?? [])
+    }
+
+    private func hashes(_ files: Files) -> [[String]] { files.map { [$0.key.rawValue, hash($0.value)] } }
+
     private func expectNothingKept() async throws {
         #expect(try await state() == nil)
         #expect(try await indexed() == nil)
@@ -238,7 +336,7 @@ final class PreparePhotoTests {
 }
 
 private func hash(_ text: String) -> String {
-    SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    SHA256.hash(data: Data(text.utf8)).hex
 }
 
 final class FakeAsset: PHAsset, @unchecked Sendable {
@@ -279,13 +377,13 @@ private final class FakeExporter: PhotoExporter {
         (self.folder, self.files) = (folder, files)
     }
 
-    func export(_ asset: PHAsset, rules: BackupRules) async throws -> [ExportedFile] {
+    func export(_ asset: PHAsset, rules: BackupRules, stored: [StoredAsset.File]) async throws -> [ExportedFile] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return try files.map { type, text in
             let name = UUID().uuidString, bytes = Data(text.utf8)
             try bytes.write(to: folder.appending(path: name))
             return ExportedFile(export: name, description: .init(
-                type: type, originalFilename: "FullSizeRender.heic", uti: "public.heic", size: bytes.count, sha256: SHA256.hash(data: bytes)
+                type: type, originalFilename: "FullSizeRender.heic", uti: "public.heic", size: bytes.count, sha256: hash(text)
             ))
         }
     }
@@ -293,6 +391,28 @@ private final class FakeExporter: PhotoExporter {
     func delete(_ exports: some Sequence<String>) {
         AssetExporter(folder: folder).delete(exports)
     }
+}
+
+/// The real exporter, with resources PhotoKit doesn't have.
+private struct ResourceExporter: PhotoExporter {
+    static let types: [PHAssetResourceType] = [
+        .photo, .video, .pairedVideo, .alternatePhoto, .fullSizePhoto, .fullSizeVideo, .fullSizePairedVideo, .adjustmentData,
+    ]
+
+    let folder: URL
+    let resources: [(type: PHAssetResourceType, text: String)]
+    let manager: FakeResourceManager
+
+    init(folder: URL, resources: [(type: PHAssetResourceType, text: String)]) {
+        (self.folder, self.resources) = (folder, resources)
+        manager = FakeResourceManager(Dictionary(uniqueKeysWithValues: resources.map { ($0.type, [.piece($0.text), .end(nil)]) }))
+    }
+
+    func export(_ asset: PHAsset, rules: BackupRules, stored: [StoredAsset.File]) async throws -> [ExportedFile] {
+        try await AssetExporter(folder: folder, manager: manager).export(resources.map { FakeResource($0.type) }, rules: rules, stored: stored)
+    }
+
+    func delete(_ exports: some Sequence<String>) { AssetExporter(folder: folder).delete(exports) }
 }
 
 /// Has the `stored` files already, and is missing the rest.

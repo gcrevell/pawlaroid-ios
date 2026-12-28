@@ -20,7 +20,7 @@ struct AssetAPITests {
             cloudId: cloudId, localId: "A/L0/001", originalFilename: "IMG_1.HEIC", mediaType: .image, mediaSubtypes: 0,
             burstId: nil, burstSelection: 0, representsBurst: false, takenAt: takenAt, modifiedAt: modifiedAt, location: nil,
             width: nil, height: nil, durationMs: nil, favorite: false, hidden: false,
-            files: [.init(type: .photo, originalFilename: "IMG_1.HEIC", uti: "public.heic", size: 3, sha256: hash)]
+            files: [.init(type: .photo, originalFilename: "IMG_1.HEIC", uti: "public.heic", size: 3, sha256: hash.hex)]
         )
     }
 
@@ -107,7 +107,7 @@ struct AssetAPITests {
             burstId: "burst", burstSelection: 2, representsBurst: true,
             takenAt: Date(timeIntervalSince1970: 1_796_602_800), modifiedAt: Date(timeIntervalSince1970: 1_796_602_800.123),
             location: .init(latitude: 41.5, longitude: -87.25), width: 4032, height: 3024, durationMs: 0, favorite: true, hidden: false,
-            files: [.init(type: .pairedVideo, originalFilename: "IMG_1.MOV", uti: "com.apple.quicktime-movie", size: 3, sha256: hash)]
+            files: [.init(type: .pairedVideo, originalFilename: "IMG_1.MOV", uti: "com.apple.quicktime-movie", size: 3, sha256: hash.hex)]
         )
         #expect(try await stub.client(token: "abc123").declare(livePhoto) == DeclaredAsset(id: 7, missing: [.init(type: .pairedVideo, sha256: hex)]))
         #expect(stub.requests.map(\.httpMethod) == ["POST"])

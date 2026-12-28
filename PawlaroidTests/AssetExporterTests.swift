@@ -30,8 +30,8 @@ final class AssetExporterTests {
         #expect(files.map(\.description.uti) == ["public.heic", "com.apple.quicktime-movie"])
         #expect(files.map(\.description.size) == [12, 5])
         for (file, text) in zip(files, ["first second", "video"]) {
-            #expect(try Data(contentsOf: folder.appending(path: file.export)) == Data(text.utf8))
-            #expect(file.description.sha256 == SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined())
+            #expect(try Data(contentsOf: folder.appending(path: try #require(file.export))) == Data(text.utf8))
+            #expect(file.description.sha256 == SHA256.hash(data: Data(text.utf8)).hex)
         }
         #expect(try Set(exports()) == Set(files.map(\.export)))
         #expect(try exports().count == 2)
@@ -88,7 +88,7 @@ final class AssetExporterTests {
     }
 }
 
-private final class FakeResource: PHAssetResource {
+final class FakeResource: PHAssetResource {
     private let fakeType: PHAssetResourceType, fakeFilename: String, fakeContentType: UTType
 
     init(_ type: PHAssetResourceType, _ filename: String = "IMG_1.HEIC", _ contentType: UTType = .heic) {
@@ -98,10 +98,11 @@ private final class FakeResource: PHAssetResource {
     override var type: PHAssetResourceType { fakeType }
     override var filename: String? { fakeFilename }
     override var contentType: UTType { fakeContentType }
+    override var __dataSize: NSNumber? { 9 }
 }
 
 /// Plays each type's steps on a queue of its own, like PhotoKit. A request whose steps don't end never completes.
-private final class FakeResourceManager: PHAssetResourceManager, @unchecked Sendable {
+final class FakeResourceManager: PHAssetResourceManager, @unchecked Sendable {
     enum Step {
         case piece(String), end((any Error)?), cancelTask
         /// Makes the open file in the folder refuse writes.
@@ -109,6 +110,7 @@ private final class FakeResourceManager: PHAssetResourceManager, @unchecked Send
     }
 
     struct Log {
+        var asked: [PHAssetResourceType] = []
         var networkAllowed: [Bool] = []
         var canceled: [PHAssetResourceDataRequestID] = []
         var cancelTask: (@Sendable () -> Void)?
@@ -141,6 +143,7 @@ private final class FakeResourceManager: PHAssetResourceManager, @unchecked Send
             }
         }
         return log.withLock {
+            $0.asked.append(resource.type)
             $0.networkAllowed.append(options?.isNetworkAccessAllowed == true)
             return PHAssetResourceDataRequestID($0.networkAllowed.count)
         }

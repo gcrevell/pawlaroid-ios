@@ -153,7 +153,7 @@ final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable
         return []
     }
 
-    func export(_ asset: PHAsset, rules: BackupRules) async throws -> [ExportedFile] {
+    func export(_ asset: PHAsset, rules: BackupRules, stored: [StoredAsset.File]) async throws -> [ExportedFile] {
         let localId = asset.localIdentifier, name = UUID().uuidString
         did("export \(localId)")
         await duringExport(localId)
@@ -161,7 +161,7 @@ final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable
         try FileManager.default.createDirectory(at: store.exports, withIntermediateDirectories: true)
         try Data("bytes".utf8).write(to: store.exports.appending(path: name))
         return [ExportedFile(export: name, description: .init(
-            type: .photo, originalFilename: "IMG_1.HEIC", uti: "public.heic", size: 5, sha256: SHA256.hash(data: Data(localId.utf8))))]
+            type: .photo, originalFilename: "IMG_1.HEIC", uti: "public.heic", size: 5, sha256: SHA256.hash(data: Data(localId.utf8)).hex))]
     }
 
     func delete(_ exports: some Sequence<String>) { AssetExporter(folder: store.exports).delete(exports) }

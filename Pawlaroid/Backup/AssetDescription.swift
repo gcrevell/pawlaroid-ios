@@ -15,6 +15,8 @@ struct AssetDescription: Encodable, Sendable {
         case photo, video, pairedVideo, alternatePhoto
         case fullSizePhoto, fullSizeVideo, fullSizePairedVideo
         case adjustmentData
+
+        var isEdited: Bool { [.fullSizePhoto, .fullSizeVideo, .fullSizePairedVideo].contains(self) }
     }
 
     struct File: Encodable, Sendable {
@@ -23,14 +25,6 @@ struct AssetDescription: Encodable, Sendable {
         let uti: String
         let size: Int
         let sha256: String
-
-        init(type: FileType, originalFilename: String, uti: String, size: Int, sha256: SHA256Digest) {
-            self.type = type
-            self.originalFilename = originalFilename
-            self.uti = uti
-            self.size = size
-            self.sha256 = sha256.map { String(format: "%02x", $0) }.joined()
-        }
     }
 
     @NullWhenNil var cloudId: String?
@@ -50,6 +44,10 @@ struct AssetDescription: Encodable, Sendable {
     let favorite: Bool
     let hidden: Bool
     let files: [File]
+}
+
+extension SHA256Digest {
+    var hex: String { map { String(format: "%02x", $0) }.joined() }
 }
 
 /// The server wants every field, and Swift leaves a nil one out of the JSON.
