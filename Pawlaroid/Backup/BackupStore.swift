@@ -224,10 +224,8 @@ actor BackupStore {
                     ]
                 ) { $0.text(0) ?? "" }
             }
-            if let stored {
-                try write([stored])
-                try forgetRefusal(localId)
-            }
+            if let stored { try write([stored]) }
+            try forgetRefusal(localId)
             try database.run("DELETE FROM described_photos WHERE local_id = ?", [localId])
             unneeded.subtract(try database.query("SELECT export FROM uploads WHERE local_id = ?", [localId]) { $0.text(0) ?? "" })
         }
@@ -328,10 +326,13 @@ actor BackupStore {
         )
     }
 
-    /// Returns whether it's the first time for the photo since all of it was last uploaded.
+    /// Returns whether it's the first time for the photo since it last had nothing left to upload.
     func refuse(_ upload: Upload) throws -> Bool {
-        let isFirst = try !database.query("INSERT OR IGNORE INTO refused_photos VALUES (?) RETURNING 1", [upload.localId]) { _ in }.isEmpty
-        try move(upload.id, to: .failed)
+        var isFirst = false
+        try database.transaction {
+            isFirst = try !database.query("INSERT OR IGNORE INTO refused_photos VALUES (?) RETURNING 1", [upload.localId]) { _ in }.isEmpty
+            try move(upload.id, to: .failed)
+        }
         return isFirst
     }
 

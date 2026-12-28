@@ -108,10 +108,10 @@ final class UploadAnswerTests {
         #expect(try await handle(uploading(), 422) == .failed)
     }
 
-    @Test("A photo that has nothing left to upload when it's prepared again can be prepared again later")
-    func nothingLeft() async throws {
+    @Test("A photo that has nothing left to upload can be prepared again later", arguments: [true, false])
+    func nothingLeft(isDescribed: Bool) async throws {
         #expect(try await handle(uploading(), 422) == .prepareAgain)
-        _ = try await store.add([], for: "a", indexing: asset)
+        _ = try await store.add([], for: "a", indexing: isDescribed ? asset : nil)
 
         #expect(try await handle(uploading(), 422) == .prepareAgain)
     }
