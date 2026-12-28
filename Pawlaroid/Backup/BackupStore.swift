@@ -232,6 +232,11 @@ actor BackupStore {
         )
     }
 
+    func nextTryAt() throws -> Date? {
+        try database.query("SELECT MIN(next_try_at) FROM uploads WHERE state = ?", [Upload.State.queued.rawValue]) { $0.double(0) }[0]
+            .map(Date.init(timeIntervalSinceReferenceDate:))
+    }
+
     func uploading() throws -> [Upload] {
         try uploads("state = ?", [Upload.State.uploading.rawValue])
     }

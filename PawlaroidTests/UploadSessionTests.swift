@@ -151,6 +151,53 @@ final class UploadSessionTests {
         #expect(stub.requests.count == 1)
     }
 
+    @Test("Stopping takes back every file, and nothing is sent until it resumes")
+    func stopped() async throws {
+        let stub = StubServer(hanging: true)
+        let uploads = uploads(to: stub)
+        _ = try await add("a")
+        try await uploads.start()
+        try await wait { stub.requests.count == 1 }
+
+        try await uploads.stop()
+        _ = try await add("b")
+        try await uploads.start()
+
+        try await wait { await uploads.session.allTasks.isEmpty }
+        #expect(try await store.uploadStates(localIds: ["a", "b"]) == ["a": .queued, "b": .queued])
+        #expect(stub.requests.count == 1)
+
+        try await uploads.resume()
+        try await wait { stub.requests.count == 3 }
+        #expect(try await store.uploadStates(localIds: ["a", "b"]) == ["a": .uploading, "b": .uploading])
+    }
+
+    @Test("Stopping during a start leaves no file with iOS")
+    func stoppedDuringStart() async throws {
+        let uploads = uploads(to: StubServer(hanging: true))
+        for name in ["a", "b", "c"] { _ = try await add(name) }
+
+        async let start: Void = uploads.start()
+        async let stop: Void = uploads.stop()
+        _ = try await (start, stop)
+
+        try await wait { await uploads.session.allTasks.isEmpty }
+        #expect(try await store.uploading() == [])
+    }
+
+    @Test("A file that waits for its next try is sent once it's due, without another start")
+    func nextTry() async throws {
+        let stub = StubServer(status: 201)
+        let uploads = uploads(to: stub)
+        let later = try await add("later")
+        try await store.move(later.id, to: .queued, nextTryAt: .now + 0.3)
+
+        try await uploads.start()
+        #expect(stub.requests.isEmpty)
+
+        #expect(await next(1).map(\.upload.localId) == ["later"])
+    }
+
     @Test("A late answer reaches only its own photo, and one for an earlier sign-in has the file sent again")
     func lateAnswers() async throws {
         let stub = StubServer(status: 201)
