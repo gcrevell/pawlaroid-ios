@@ -221,7 +221,10 @@ actor BackupStore {
                     ]
                 ) { $0.text(0) ?? "" }
             }
-            if let stored { try write([stored]) }
+            if let stored {
+                try write([stored])
+                try forgetRefusal(localId)
+            }
             try database.run("DELETE FROM described_photos WHERE local_id = ?", [localId])
             unneeded.subtract(try database.query("SELECT export FROM uploads WHERE local_id = ?", [localId]) { $0.text(0) ?? "" })
         }
@@ -277,18 +280,15 @@ actor BackupStore {
         }
     }
 
-    /// Each move to `uploading` counts as a try. An uploaded file stays uploaded.
+    /// Each `nextTryAt` counts as a try. An uploaded file stays uploaded.
     func move(_ id: Int, to state: Upload.State, nextTryAt: Date? = nil) throws {
         try database.query(
             """
-            UPDATE uploads SET state = ?2, next_try_at = ?3, tries = tries + (?2 = ?4)
-            WHERE id = ?1 AND state <> ?5 AND (state, next_try_at) IS NOT (?2, ?3)
+            UPDATE uploads SET state = ?2, next_try_at = ?3, tries = tries + (?3 IS NOT NULL)
+            WHERE id = ?1 AND state <> ?4 AND (state, next_try_at) IS NOT (?2, ?3)
             RETURNING local_id
             """,
-            [
-                id, state.rawValue, nextTryAt?.timeIntervalSinceReferenceDate,
-                Upload.State.uploading.rawValue, Upload.State.uploaded.rawValue,
-            ]
+            [id, state.rawValue, nextTryAt?.timeIntervalSinceReferenceDate, Upload.State.uploaded.rawValue]
         ) { $0.text(0) ?? "" }.forEach(tellWatchers)
     }
 
@@ -308,12 +308,17 @@ actor BackupStore {
             try write(assets("id = ?", [upload.file.assetId]).filter { !$0.files.contains(file) }.map {
                 StoredAsset(id: $0.id, cloudId: $0.cloudId, localId: $0.localId, modifiedAt: $0.modifiedAt, files: $0.files + [file])
             })
-            try database.run(
-                "DELETE FROM refused_photos WHERE local_id = ?1 AND NOT EXISTS (SELECT 1 FROM uploads WHERE local_id = ?1 AND state <> ?2)",
-                [upload.localId, Upload.State.uploaded.rawValue]
-            )
+            try forgetRefusal(upload.localId)
         }
         tellWatchers(upload.localId)
+    }
+
+    /// Does nothing while the photo has files left to upload.
+    private func forgetRefusal(_ localId: String) throws {
+        try database.run(
+            "DELETE FROM refused_photos WHERE local_id = ?1 AND NOT EXISTS (SELECT 1 FROM uploads WHERE local_id = ?1 AND state <> ?2)",
+            [localId, Upload.State.uploaded.rawValue]
+        )
     }
 
     /// Returns whether it's the first time for the photo since all of it was last uploaded.

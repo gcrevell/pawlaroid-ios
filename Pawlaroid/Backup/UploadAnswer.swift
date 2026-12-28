@@ -11,7 +11,8 @@ enum UploadAnswer: Equatable, Sendable {
         struct Body: Decodable { let code: String? }
         let hasCode = (try? JSONDecoder().decode(Body.self, from: finished.body))?.code != nil
         self = switch finished.status {
-        case 200, 201: .stored
+        // The server sends no body with these. One that has a body is most likely a Wi-Fi network's sign-in page.
+        case 200, 201: finished.body.isEmpty ? .stored : .tryAgain
         case 401: .signedOut
         // The server names each of its own 404s. One without a code is from a proxy that can't find the server.
         case 404 where !hasCode: .tryAgain
@@ -28,7 +29,8 @@ struct UploadAnswers: Sendable {
     let exporter: any PhotoExporter
     var now: @Sendable () -> Date = { .now }
 
-    /// Moves the file along in the queue. The caller stops the queue for `signedOut` and `outOfSpace`, and starts it for the others.
+    /// Moves the file along in the queue. The caller stops the queue for `signedOut` and `outOfSpace`,
+    /// starts it for `tryAgain`, and runs another backup for `prepareAgain`.
     func handle(_ finished: FinishedUpload) async throws -> UploadAnswer {
         let upload = finished.upload
         var answer = UploadAnswer(finished)
@@ -36,7 +38,7 @@ struct UploadAnswers: Sendable {
         case .stored: try await store.markStored(upload)
         case .signedOut, .outOfSpace: try await store.move(upload.id, to: .queued)
         case .tryAgain:
-            let minutes = upload.tries < 2 ? 1.0 : upload.tries == 2 ? 5 : 30
+            let minutes = upload.tries == 0 ? 1.0 : upload.tries == 1 ? 5 : 30
             try await store.move(upload.id, to: .queued, nextTryAt: now() + minutes * 60)
         case .prepareAgain: if try await !store.refuse(upload) { answer = .failed }
         case .failed: try await store.move(upload.id, to: .failed)

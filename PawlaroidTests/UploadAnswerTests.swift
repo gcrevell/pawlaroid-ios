@@ -65,6 +65,22 @@ final class UploadAnswerTests {
         #expect(isExported(upload))
     }
 
+    @Test("Being stopped before it's sent doesn't make a file's first wait longer")
+    func stoppedBeforeWaiting() async throws {
+        let upload = try await uploading()
+        try await store.requeue([upload.id])
+
+        #expect(try await handle(uploading(upload), 503) == .tryAgain)
+
+        #expect(try await store.nextTryAt() == now + 60)
+    }
+
+    @Test("A page that comes with a 200 doesn't count as stored")
+    func signInPage() {
+        let upload = Upload(id: 1, localId: "a", file: file(), state: .uploading, tries: 0)
+        #expect(UploadAnswer(FinishedUpload(upload: upload, status: 200, body: Data("<html>".utf8))) == .tryAgain)
+    }
+
     @Test("A photo is prepared again once, even after a relaunch, and then fails until all of it is uploaded")
     func once() async throws {
         let first = try await uploading()
@@ -82,6 +98,24 @@ final class UploadAnswerTests {
         #expect(try await handle(uploading(), 422) == .prepareAgain)
     }
 
+    @Test("One stored file doesn't let the photo's refused one start over")
+    func storedBesideRefused() async throws {
+        _ = try await store.add([file("photo")], for: "a")
+        let photo = try #require(try await store.nextUploads(limit: 1, at: now).first)
+        #expect(try await handle(uploading(), 422) == .prepareAgain)
+        #expect(try await handle(photo, 201) == .stored)
+
+        #expect(try await handle(uploading(), 422) == .failed)
+    }
+
+    @Test("A photo that has nothing left to upload when it's prepared again can be prepared again later")
+    func nothingLeft() async throws {
+        #expect(try await handle(uploading(), 422) == .prepareAgain)
+        _ = try await store.add([], for: "a", indexing: asset)
+
+        #expect(try await handle(uploading(), 422) == .prepareAgain)
+    }
+
     @Test("An answer nobody expects marks the photo failed")
     func unexpected() async throws {
         let upload = try await uploading()
@@ -96,19 +130,24 @@ final class UploadAnswerTests {
     }
 
     private func finished(_ upload: Upload, _ status: Int?, _ code: String?) -> FinishedUpload {
-        FinishedUpload(upload: upload, status: status, body: Data((code.map { #"{"error":"No.","code":"\#($0)"}"# } ?? "Not found").utf8))
+        FinishedUpload(
+            upload: upload, status: status, body: Data((code.map { #"{"error":"No.","code":"\#($0)"}"# } ?? (status == 404 ? "Not found" : "")).utf8))
     }
 
     /// The video of a photo whose picture is stored already, as iOS uploads it.
     private func uploading(_ waiting: Upload? = nil) async throws -> Upload {
         if waiting == nil {
-            let file = Upload.File(takenAt: now, assetId: 7, type: "pairedVideo", sha256: "video", size: 5, export: UUID().uuidString)
+            let file = file()
             try Data("video".utf8).write(to: store.exports.appending(path: file.export))
             _ = try await store.add([file], for: "a", indexing: asset)
         }
-        let upload = try #require(try await store.nextUploads(limit: 1, at: now + 3600).first)
+        let upload = try #require(try await store.nextUploads(limit: 2, at: now + 3600).first { $0.file.type == "pairedVideo" })
         try await store.move(upload.id, to: .uploading)
         return try #require(try await store.upload(upload.id))
+    }
+
+    private func file(_ type: String = "pairedVideo") -> Upload.File {
+        Upload.File(takenAt: now, assetId: 7, type: type, sha256: type, size: 5, export: UUID().uuidString)
     }
 
     private func isExported(_ upload: Upload) -> Bool {
