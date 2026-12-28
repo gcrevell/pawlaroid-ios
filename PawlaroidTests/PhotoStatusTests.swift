@@ -31,6 +31,7 @@ final class PhotoStatusTests {
         #expect(status(.photoScreenshot, stored: [], settings: noScreenshots) == .skipped)
         #expect(status(.photoScreenshot, stored: ["photo"], settings: noScreenshots) == .uploaded)
         #expect(status(.photoScreenshot, stored: ["photo"], storedAt: FakePhoto.modified - 1, settings: noScreenshots) == .uploaded)
+        #expect(status(.photoScreenshot, stored: ["photo"], isNewest: false, settings: noScreenshots) == .uploaded)
         #expect(status(.photoScreenshot, upload: .queued, settings: noScreenshots) == .queued)
         #expect(status(settings: noScreenshots) == .queued)
     }
