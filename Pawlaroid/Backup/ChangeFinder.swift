@@ -26,10 +26,15 @@ struct ChangeFinder: Sendable {
         func changed(_ photos: [KnownPhoto], since stored: [StoredAsset]) -> [KnownPhoto] {
             let stored = StoredAssets(stored)
             return photos.filter { photo in
-                let uploads = uploads[photo.localId] ?? []
-                // The server gives an edit it's still missing the same type and date as the last one, so only the phone knows about it.
-                if cutOff.contains(photo.localId) || uploads.contains(where: { $0.state == .failed }) { return true }
                 let files = rules.storedTypes(from: photo.fileTypes)
+                let uploads = uploads[photo.localId] ?? []
+                let failed = uploads.filter { $0.state == .failed }
+                let isStillTooLarge = failed.contains {
+                    $0.file.size > rules.settings.maxFileSizeBytes && $0.file.modifiedAt == photo.modifiedAt && files.contains($0.file.type)
+                }
+                if isStillTooLarge { return false }
+                // The server gives an edit it's still missing the same type and date as the last one, so only the phone knows about it.
+                if cutOff.contains(photo.localId) || !failed.isEmpty { return true }
                 guard !files.isEmpty else { return false }
                 guard let asset = stored[photo.localId, photo.cloudId], asset.isCurrent(for: photo.modifiedAt) else { return true }
                 // Without its new cloud ID, another device wouldn't find it and would upload it again.

@@ -8,6 +8,8 @@ struct Upload: Equatable, Sendable {
 
     struct File: Equatable, Sendable {
         let takenAt: Date?
+        /// The photo's date when the file was exported.
+        var modifiedAt: Date?
         let assetId: Int?
         let type: String
         let sha256: String

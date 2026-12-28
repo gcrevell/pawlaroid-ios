@@ -7,4 +7,8 @@ struct KnownPhoto: Equatable, Sendable {
     /// The answer is out of date once the photo has another date.
     let modifiedAt: Date?
     let fileTypes: Set<PHAssetResourceType>
+
+    func without(_ type: PHAssetResourceType) -> KnownPhoto {
+        KnownPhoto(localId: localId, cloudId: cloudId, modifiedAt: modifiedAt, fileTypes: fileTypes.subtracting([type]))
+    }
 }

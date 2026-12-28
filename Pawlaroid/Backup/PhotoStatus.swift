@@ -41,13 +41,16 @@ struct PhotoStatusLookup: Sendable {
         let settled = photos.map(\.localIdentifier).filter { [nil, .uploaded].contains(uploads[$0]) }
         let cloudIds = settled.isEmpty ? [:] : try await cloudIds(settled)
         let stored = StoredAssets(try await store.assets(cloudIds: cloudIds.values.compactMap(\.self), localIds: settled))
+        let known = try await store.knownPhotos(localIds: settled)
 
         var statuses: [String: PhotoStatus?] = [:]
         for photo in photos {
             let localId = photo.localIdentifier, upload = uploads[localId], cloudId = cloudIds[localId]
             if cloudId == nil, settled.contains(localId) { continue }
+            let types = known[localId].flatMap { $0.modifiedAt == photo.modificationDate ? $0.fileTypes : nil }
             statuses[localId] = .some(PhotoStatus(
-                of: LibraryPhoto(photo), upload: upload, stored: stored[localId, cloudId ?? nil], settings: settings, availableTypes: availableTypes(photo)))
+                of: LibraryPhoto(photo), upload: upload, stored: stored[localId, cloudId ?? nil], settings: settings,
+                availableTypes: types ?? availableTypes(photo)))
         }
         return statuses
     }

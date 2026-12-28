@@ -47,6 +47,7 @@ actor BackupStore {
         ) STRICT
         """,
         "CREATE TABLE described_photos (local_id TEXT PRIMARY KEY) STRICT",
+        "ALTER TABLE uploads ADD COLUMN modified_at REAL",
     ]
 
     nonisolated let exports: URL
@@ -203,13 +204,14 @@ actor BackupStore {
             for file in files {
                 changed += try database.query(
                     """
-                    INSERT INTO uploads (local_id, taken_at, asset_id, type, sha256, size, export, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO uploads (local_id, taken_at, modified_at, asset_id, type, sha256, size, export, state)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT DO UPDATE SET asset_id = excluded.asset_id, state = excluded.state, next_try_at = NULL
                     WHERE asset_id <> excluded.asset_id
                     RETURNING export
                     """,
                     [
-                        localId, file.takenAt?.timeIntervalSinceReferenceDate, file.assetId,
+                        localId, file.takenAt?.timeIntervalSinceReferenceDate, file.modifiedAt?.timeIntervalSinceReferenceDate, file.assetId,
                         file.type, file.sha256, file.size, file.export, state.rawValue,
                     ]
                 ) { $0.text(0) ?? "" }
@@ -245,13 +247,14 @@ actor BackupStore {
 
     private func uploads(_ condition: String, _ values: [(any SQLiteValue)?]) throws -> [Upload] {
         try database.query(
-            "SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, state, tries FROM uploads WHERE \(condition)", values
+            "SELECT id, local_id, taken_at, asset_id, type, sha256, size, export, state, tries, modified_at FROM uploads WHERE \(condition)", values
         ) { row in
             Upload(
                 id: row.int(0),
                 localId: row.text(1) ?? "",
                 file: Upload.File(
                     takenAt: row.double(2).map(Date.init(timeIntervalSinceReferenceDate:)),
+                    modifiedAt: row.double(10).map(Date.init(timeIntervalSinceReferenceDate:)),
                     assetId: row.isNull(3) ? nil : row.int(3),
                     type: row.text(4) ?? "",
                     sha256: row.text(5) ?? "",
