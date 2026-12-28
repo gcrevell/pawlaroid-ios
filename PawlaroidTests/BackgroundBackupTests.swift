@@ -103,12 +103,9 @@ struct BackgroundBackupTests {
     func libraryChanges() async throws {
         let session = try #require(try phone.sessionStore.read()), backup = phone.backup()
 
-        for _ in 1...3 {
-            backup.startSoon(for: session, after: .milliseconds(300))
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        for delay in [20, 300, 600] { backup.startSoon(for: session, after: .milliseconds(delay)) }
         try await phone.wait { phone.steps.contains("settings") && !backup.isRunning }
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(800))
         #expect(phone.steps.count { $0 == "settings" } == 1)
 
         backup.startSoon(for: session, after: .milliseconds(20))
