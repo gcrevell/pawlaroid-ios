@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct PawlaroidApp: App {
     @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    @Environment(\.scenePhase) private var scenePhase
     private var model: AppModel { appDelegate.model }
 
     var body: some Scene {
@@ -22,5 +23,6 @@ struct PawlaroidApp: App {
             .environment(appDelegate.progress)
             .onOpenURL { url in Task { await model.open(url) } }
         }
+        .onChange(of: scenePhase) { if scenePhase == .background { Task { await appDelegate.background.schedule() } } }
     }
 }

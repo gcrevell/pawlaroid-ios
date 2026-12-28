@@ -144,8 +144,8 @@ struct BackupTests {
 }
 
 extension FakePhone {
-    @MainActor func backup() -> Backup {
-        Backup(store: store, library: library, exporter: self, makeAPI: { _ in self }) { [store, sessionStore, server] in
+    @MainActor func backup(cancelBackgroundTasks: @escaping () -> Void = {}) -> Backup {
+        Backup(store: store, library: library, exporter: self, makeAPI: { _ in self }, cancelBackgroundTasks: cancelBackgroundTasks) { [store, sessionStore, server] in
             UploadSession(store: store, sessionStore: sessionStore, configuration: server.configuration, finished: $0)
         }
     }
