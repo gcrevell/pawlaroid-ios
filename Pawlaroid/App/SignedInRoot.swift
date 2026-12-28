@@ -4,11 +4,18 @@ struct SignedInRoot: View {
     let session: SavedSession
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @State private var settings: SettingsModel?
+
+    init(session: SavedSession) {
+        self.session = session
+        _settings = State(initialValue: URL(string: session.origin).map { SettingsModel(api: APIClient(origin: $0, token: session.token)) })
+    }
 
     var body: some View {
         NavigationStack {
             UploadsView(session: session)
         }
+        .environment(settings)
         .background {
             Color.clear
                 .alert(

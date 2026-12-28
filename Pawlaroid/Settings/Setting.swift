@@ -30,6 +30,15 @@ struct Setting: Decodable, Equatable, Sendable {
     let unit: String?
     let options: [Option]?
     var value: SettingValue
+
+    var shownValue: String {
+        switch value {
+        case .bool(let bool): bool ? "On" : "Off"
+        case .number(let bytes) where unit == "bytes": "\((Double(bytes) / 1_073_741_824).formatted()) GiB"
+        case .number(let number): number.formatted() + (unit.map { " \($0)" } ?? "")
+        case .text(let text): options?.first { $0.value == text }?.name ?? text
+        }
+    }
 }
 
 enum SettingKey: String, Codable, CaseIterable, Sendable {
