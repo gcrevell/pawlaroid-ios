@@ -350,8 +350,21 @@ struct SettingsModelTests {
         return window
     }
 
+    /// SwiftUI only makes accessibility elements while the simulator has accessibility on, and a new simulator has it off.
+    /// No public API turns it on. Returns whether it was on before.
+    private func setAccessibility(_ isOn: Bool) throws -> Bool {
+        let library = try #require(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+        let isEnabled = try #require(dlsym(library, "_AXSApplicationAccessibilityEnabled"))
+        let setEnabled = try #require(dlsym(library, "_AXSApplicationAccessibilitySetEnabled"))
+        let wasOn = unsafeBitCast(isEnabled, to: (@convention(c) () -> DarwinBoolean).self)().boolValue
+        unsafeBitCast(setEnabled, to: (@convention(c) (DarwinBoolean) -> Void).self)(DarwinBoolean(isOn))
+        return wasOn
+    }
+
     @Test("Without the server, VoiceOver says every control is dimmed, and why")
     func lockedControls() async throws {
+        let wasOn = try setAccessibility(true)
+        defer { _ = try? setAccessibility(wasOn) }
         func buttons(in object: NSObject) -> [NSObject] {
             let isButton = object.isAccessibilityElement && !object.accessibilityTraits.isDisjoint(with: [.button, .toggleButton])
             let elements = object.accessibilityElements ?? (object as? UIView)?.subviews ?? []
