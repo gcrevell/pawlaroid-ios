@@ -7,7 +7,7 @@ import Testing
 struct BackgroundBackupTests {
     private let phone = try! FakePhone()
 
-    @Test("Each task schedules the next one, until the account signs out", arguments: BackgroundBackup.Kind.allCases)
+    @Test("Each task schedules the next one, until the account signs out", arguments: BackgroundBackup.Kind.scheduled)
     func schedulesNext(kind: BackgroundBackup.Kind) async throws {
         let submitted = Mutex<[BackgroundBackup.Kind]>([])
         var cancels = 0
@@ -29,10 +29,62 @@ struct BackgroundBackupTests {
         #expect(submitted.withLock { $0.count } == 1)
     }
 
-    @Test("Info.plist allows both tasks")
+    @Test("Info.plist allows every task")
     func permitted() {
         let permitted = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String]
         #expect(permitted == BackgroundBackup.Kind.allCases.map(\.identifier))
+    }
+
+    @Test("A tap starts the backup even if iOS turns the task down, which leaves the scheduled ones alone")
+    func startedByHand() async throws {
+        let submitted = Mutex<[BackgroundBackup.Kind]>([])
+        let model = AppModel(sessionStore: phone.sessionStore, backup: phone.backup()), backup = try #require(model.backup)
+        let background = BackgroundBackup(model: model, canSeePhotos: { true }, isAppActive: { true }) { kind in
+            submitted.withLock { $0.append(kind) }
+            throw BGTaskScheduler.Error(.unavailable)
+        }
+
+        await background.startByHand()
+        try await phone.wait { !backup.isRunning }
+
+        #expect(submitted.withLock { $0 } == [.byHand])
+        #expect(phone.steps.contains("settings"))
+    }
+
+    @Test("A backup started by hand lasts until its files are uploaded, and shows how many are")
+    func byHand() async throws {
+        phone.library.photos = [.made("1"), .made("2")]
+        let model = AppModel(sessionStore: phone.sessionStore, backup: phone.backup()), backup = try #require(model.backup)
+        let background = BackgroundBackup(model: model, canSeePhotos: { true }, isAppActive: { false }) { _ in }
+        var shown: [[Int]] = [], isDone: Bool?
+        let run = Task { isDone = await background.runByHand(every: .milliseconds(5)) { shown.append([$0[.uploaded], $1, $2]) } }
+
+        try await phone.wait { !backup.isRunning && shown.last == [0, 200, 400] }
+        #expect(isDone == nil)
+        let uploads = try await phone.store.uploading()
+        try await phone.store.markStored(uploads[0])
+        try await phone.wait { shown.last == [1, 300, 400] }
+        try await phone.store.markStored(uploads[1])
+        await run.value
+
+        #expect(isDone == true)
+    }
+
+    @Test("Stopping it from the Live Activity ends the backup, even with the app open, and leaves the uploads iOS has")
+    func stoppedByHand() async throws {
+        phone.library.photos = [.made("sent"), .made("cut off")]
+        let model = AppModel(sessionStore: phone.sessionStore, backup: phone.backup()), backup = try #require(model.backup)
+        let background = BackgroundBackup(model: model, canSeePhotos: { true }, isAppActive: { true }) { _ in }
+        phone.duringExport = { if $0 == "cut off" { while !Task.isCancelled { await Task.yield() } } }
+        await background.startByHand()
+        let run = Task { await background.runByHand { _, _, _ in } }
+        try await phone.wait { phone.steps.contains("export cut off") }
+
+        run.cancel()
+
+        #expect(await run.value == false)
+        #expect(!backup.isRunning)
+        #expect(try await phone.store.uploading().map(\.localId) == ["sent"])
     }
 
     @Test("A task that's cut off puts its photo back and leaves the uploads iOS has. If someone started the backup and has the app open, it goes on.", arguments: [
