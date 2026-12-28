@@ -166,6 +166,23 @@ final class ChangeFinderTests {
         #expect(try await find() == ["a"])
     }
 
+    @Test("A photo with a file over the size limit waits until the limit is raised, a setting leaves the file out or it's edited")
+    func tooLarge() async throws {
+        library.photos = [photo("a")]
+        library.fileTypes["a"] = [.photo, .pairedVideo]
+        #expect(try await find() == ["a"])
+        _ = try await store.add([
+            Upload.File(takenAt: nil, assetId: nil, type: "photo", sha256: "aa", size: 1, export: "photo"),
+            Upload.File(takenAt: nil, assetId: nil, type: "pairedVideo", sha256: "bb", size: 11, export: "video"),
+        ], for: "a", as: .failed)
+
+        #expect(try await find(BackupSettings(off: [], maxFileSize: 10)) == [])
+        #expect(try await find(BackupSettings(off: [], maxFileSize: 11)) == ["a"])
+        #expect(try await find(BackupSettings(off: [.livePhotoVideos], maxFileSize: 10)) == ["a"])
+        library.photos = [photo("a", modifiedAt: Self.modified + 60)]
+        #expect(try await find(BackupSettings(off: [], maxFileSize: 10)) == ["a"])
+    }
+
     @Test("A photo cut off after the server heard about it comes back until its files are queued, even when the server has an earlier edit")
     func cutOff() async throws {
         library.photos = [photo("a"), photo("b")]
@@ -189,9 +206,11 @@ final class ChangeFinderTests {
         ChangeFinder(library: library, api: api, store: store, batchSize: batchSize)
     }
 
-    private func find(off: [SettingKey] = []) async throws -> [String] {
+    private func find(off: [SettingKey] = []) async throws -> [String] { try await find(BackupSettings(off: off)) }
+
+    private func find(_ settings: BackupSettings) async throws -> [String] {
         let found = Mutex<[String]>([])
-        try await finder().find(BackupSettings(off: off)) { photos in found.withLock { $0 += photos.map(\.localId) } }
+        try await finder().find(settings) { photos in found.withLock { $0 += photos.map(\.localId) } }
         return found.withLock { $0 }
     }
 

@@ -122,15 +122,18 @@ final class PreparePhotoTests {
         try await expectNothingKept()
     }
 
-    @Test("An empty edit description is left out, and the photo's others are still queued")
+    @Test("An empty edit description is left out for good, and the photo's others are still queued")
     func emptyAdjustmentData() async throws {
         let api = FakeAssetAPI()
+        let known = KnownPhoto(localId: photo.localIdentifier, cloudId: nil, modifiedAt: nil, fileTypes: [.photo, .adjustmentData])
+        try await store.remember([known])
 
         #expect(try await prepare([.photo: "still", .adjustmentData: ""], api: api) == .queued)
 
         #expect(api.declared.first?.files.map(\.type) == [.photo])
         #expect(try await Set(store.nextUploads(limit: 10).map(\.file.export)) == exports())
         #expect(exports().count == 1)
+        #expect(try await store.knownPhotos(localIds: [known.localId])[known.localId]?.fileTypes == [.photo])
     }
 
     @Test("Preparing a photo that's already waiting keeps the first export and deletes the second")

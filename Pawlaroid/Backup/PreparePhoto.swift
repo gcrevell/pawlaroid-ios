@@ -31,6 +31,10 @@ struct PreparePhoto: Sendable {
         defer { exporter.delete(unneeded) }
 
         let files = exported.filter { $0.description.size > 0 || $0.description.type != .adjustmentData }
+        if files.count < exported.count, let known = try await store.knownPhotos(localIds: [localId])[localId] {
+            // The server never gets the empty file, so waiting for it would have the photo exported at every backup.
+            try await store.remember([known.without(.adjustmentData)])
+        }
         if files.isEmpty {
             unneeded.formUnion(try await store.add([], for: localId))
             return .nothingToBackUp

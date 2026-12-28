@@ -108,11 +108,13 @@ private extension LibraryPhoto {
 }
 
 extension BackupSettings {
-    init(off: [SettingKey], edits: Edits = .both) {
+    init(off: [SettingKey], edits: Edits = .both, maxFileSize: Int = 1 << 40) {
         func setting(_ key: SettingKey, _ type: Setting.Kind, _ value: SettingValue) -> Setting {
             Setting(key: key, type: type, name: "", description: nil, info: nil, disabledWhen: nil, min: nil, max: nil, step: nil, unit: nil, options: nil, value: value)
         }
-        let settings = off.map { setting($0, .boolean, .bool(false)) } + [setting(.edits, .dropdown, .text(edits.rawValue))]
+        let settings = off.map { setting($0, .boolean, .bool(false)) } + [
+            setting(.edits, .dropdown, .text(edits.rawValue)), setting(.maxFileSizeBytes, .number, .number(maxFileSize)),
+        ]
         self.init(sections: [.init(id: "uploads", name: "", icon: "", description: "", adminOnly: false, settings: settings)])
     }
 }
