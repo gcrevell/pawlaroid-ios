@@ -95,6 +95,15 @@ struct APIClientTests {
         #expect(stub.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer abc123")
     }
 
+    @Test("settings asks GET /api/v1/settings with the token")
+    func settingsReadsTheSettings() async throws {
+        let stub = StubServer(status: 200, body: #"{"settings":[]}"#)
+        #expect(try await stub.client(token: "abc123").settings() == BackupSettings(sections: []))
+        #expect(stub.requests.first?.httpMethod == "GET")
+        #expect(stub.requests.first?.url?.path() == "/api/v1/settings")
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "Authorization") == "Bearer abc123")
+    }
+
     @Test("signOut sends DELETE /api/v1/sessions/current with the token and accepts the 204")
     func signOutDeletesTheSession() async throws {
         let stub = StubServer(status: 204, body: "")
