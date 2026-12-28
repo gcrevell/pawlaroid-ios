@@ -27,6 +27,7 @@ final class Backup {
     private var wasStartedAgain = false
     private var isShort = false
     private var soon: Task<Void, Never>?
+    private var callersWaiting = 0
 
     init(
         store: BackupStore, library: any PhotoLibrary, exporter: any PhotoExporter,
@@ -74,17 +75,22 @@ final class Backup {
         }
     }
 
-    /// Returns once the backup is done. Canceling the task it's called in ends the backup, but not the uploads iOS has.
+    /// Returns once the backup is done. Canceling every task that waits for it ends the backup, but not the uploads iOS has.
     func run(for session: SavedSession, isShort: Bool) async {
         start(for: session, isShort: isShort)
-        let run = last
-        await withTaskCancellationHandler { await run?.value } onCancel: { Task { @MainActor in self.end(run) } }
-    }
-
-    private func end(_ run: Task<Void, Never>?) {
-        guard isRunning, last == run else { return }
+        let run = last, (done, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await run?.value
+            end.finish()
+        }
+        callersWaiting += 1
+        // Unlike a task's value, this stops waiting when it's canceled.
+        for await _ in done {}
+        callersWaiting -= 1
+        guard Task.isCancelled, callersWaiting == 0, isRunning, last == run else { return }
         isRunning = false
         run?.cancel()
+        await run?.value
     }
 
     /// Leaves nothing of the account's backup on the phone. The next `start` waits for that.

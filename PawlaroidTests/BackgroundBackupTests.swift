@@ -77,13 +77,38 @@ struct BackgroundBackupTests {
         #expect(try await phone.store.waitingExports().count == 12)
     }
 
+    @Test("When one of two tasks is cut off, it returns and the other's backup goes on", arguments: [false, true])
+    func overlapping(endsRefresh: Bool) async throws {
+        phone.library.photos = [.made("1"), .made("2")]
+        let session = try #require(try phone.sessionStore.read()), backup = phone.backup()
+        let goesOn = Mutex(false)
+        phone.duringExport = { _ in while !goesOn.withLock({ $0 }), !Task.isCancelled { await Task.yield() } }
+        let refresh = Task { await backup.run(for: session, isShort: true) }
+        try await phone.wait { phone.steps.contains("export 1") }
+        let processing = Task { await backup.run(for: session, isShort: false) }
+        try await Task.sleep(for: .milliseconds(50))
+
+        let (cutOff, other) = endsRefresh ? (refresh, processing) : (processing, refresh)
+        cutOff.cancel()
+        await cutOff.value
+        #expect(backup.isRunning)
+
+        goesOn.withLock { $0 = true }
+        await other.value
+        #expect(!backup.isRunning)
+        #expect(try await phone.store.uploadStates(localIds: ["1", "2"]) == ["1": .uploading, "2": .uploading])
+    }
+
     @Test("Several changes to the library close together start one backup, and none after signing out")
     func libraryChanges() async throws {
         let session = try #require(try phone.sessionStore.read()), backup = phone.backup()
 
-        for _ in 1...3 { backup.startSoon(for: session, after: .milliseconds(20)) }
+        for _ in 1...3 {
+            backup.startSoon(for: session, after: .milliseconds(300))
+            try await Task.sleep(for: .milliseconds(50))
+        }
         try await phone.wait { phone.steps.contains("settings") && !backup.isRunning }
-        try await Task.sleep(for: .milliseconds(100))
+        try await Task.sleep(for: .milliseconds(300))
         #expect(phone.steps.count { $0 == "settings" } == 1)
 
         backup.startSoon(for: session, after: .milliseconds(20))
