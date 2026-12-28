@@ -113,7 +113,7 @@ final class FakePhone: AssetAPI, SettingsAPI, PhotoExporter, @unchecked Sendable
     var duringSettings: @MainActor () async throws -> Void = {}
     /// Gets the photo's local ID.
     var duringExport: @MainActor (String) -> Void = { _ in }
-    private let folder = URL.temporaryDirectory.appending(path: "FakePhone-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let folder = URL.temporaryDirectory.appending(path: "FakePhone-\(UUID().uuidString)", directoryHint: .isDirectory)
     private let log = Mutex<[String]>([])
 
     init(server: StubServer = StubServer(hanging: true)) throws {
