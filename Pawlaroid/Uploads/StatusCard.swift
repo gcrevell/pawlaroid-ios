@@ -10,11 +10,12 @@ final class ShownStatus {
 struct StatusCard: View {
     let shown: ShownStatus
     let backup: Backup?
-    let tryAgain: () -> Void
+    let start: () -> Void
 
     var body: some View {
         if let status = shown.status, !status.counts.isEmpty {
-            StatusCardContent(status: status, state: status.state(after: backup?.problem), tryAgain: tryAgain)
+            let isRunning = backup?.isRunning == true
+            StatusCardContent(status: status, state: status.state(after: backup?.problem, isRunning: isRunning), isRunning: isRunning, start: start)
         }
     }
 }
@@ -25,7 +26,7 @@ struct StatusAnnouncer: View {
     let backup: Backup?
 
     var body: some View {
-        Color.clear.onChange(of: shown.status?.state(after: backup?.problem)) { old, state in
+        Color.clear.onChange(of: shown.status?.state(after: backup?.problem, isRunning: backup?.isRunning == true)) { old, state in
             if old != nil, let state { AccessibilityNotification.Announcement(state.title).post() }
         }
     }
@@ -34,7 +35,8 @@ struct StatusAnnouncer: View {
 private struct StatusCardContent: View {
     let status: BackupStatus
     let state: BackupStatus.State
-    let tryAgain: () -> Void
+    let isRunning: Bool
+    let start: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -55,7 +57,9 @@ private struct StatusCardContent: View {
                 Text(message).font(.subheadline).foregroundStyle(Color.textSecondary)
             }
             if state == .outOfSpace {
-                Button("Try again", action: tryAgain).buttonStyle(.grayCapsule)
+                Button("Try again", action: start).buttonStyle(.grayCapsule)
+            } else if state == .waiting || state == .backingUp && !isRunning && status[.queued] > 0 {
+                Button("Back up now", action: start).buttonStyle(.grayCapsule)
             }
         }
         .padding(.init(top: 12, leading: 16, bottom: 16, trailing: 16))
@@ -147,6 +151,7 @@ private extension BackupStatus.State {
         switch self {
         case .outOfSpace: "externaldrive"
         case .notReachable: "wifi.slash"
+        case .waiting: "clock"
         case .backingUp: "arrow.up"
         case .backedUp: "checkmark"
         }
@@ -156,7 +161,7 @@ private extension BackupStatus.State {
         switch self {
         case .outOfSpace: .stateError
         case .notReachable: .stateWarning
-        case .backingUp: .accentPrimary
+        case .waiting, .backingUp: .accentPrimary
         case .backedUp: .stateSuccess
         }
     }
@@ -164,12 +169,13 @@ private extension BackupStatus.State {
 
 #Preview {
     let states: [([PhotoStatus: Int], BackupStatus.State)] = [
-        ([.uploaded: 4210, .uploading: 3, .queued: 55_787, .skipped: 214], .backingUp), ([.uploaded: 4210, .queued: 13], .notReachable),
+        ([.uploaded: 4210, .queued: 13], .waiting), ([.uploaded: 4210, .uploading: 3, .queued: 55_787, .skipped: 214], .backingUp),
+        ([.uploaded: 4210, .queued: 13], .notReachable),
         ([.uploaded: 4210, .failed: 3, .queued: 10], .outOfSpace), ([.uploaded: 60_000], .backedUp), ([.uploaded: 60_000, .failed: 3], .backedUp),
     ]
     ScrollView {
         ForEach(states.indices, id: \.self) { index in
-            StatusCardContent(status: BackupStatus(counts: states[index].0, finishedAt: .now), state: states[index].1) {}
+            StatusCardContent(status: BackupStatus(counts: states[index].0, finishedAt: .now), state: states[index].1, isRunning: true) {}
         }
         .padding(16)
     }

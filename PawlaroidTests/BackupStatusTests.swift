@@ -64,16 +64,17 @@ struct BackupStatusTests {
         let status = try await status(localIds.map(screenshot), settings: BackupSettings(off: [.screenshots]))
         #expect(status.total == 0)
         #expect(status[.skipped] == localIds.count)
-        #expect(status.state(after: nil) == .backedUp)
+        #expect(status.state(after: nil, isRunning: true) == .backedUp)
     }
 
     @Test("Each state, and the first one when two are true", arguments: [
-        ([.queued: 1], nil, .backingUp), ([.uploading: 1, .failed: 1], nil, .backingUp), ([.uploaded: 1, .failed: 1], nil, .backedUp),
-        ([.queued: 1], .other, .backingUp), ([.queued: 1], .notReachable, .notReachable), ([.uploading: 1], .notReachable, .notReachable),
+        ([.queued: 1], nil, .waiting), ([.uploading: 1, .failed: 1], nil, .backingUp), ([.uploaded: 1, .failed: 1], nil, .backedUp),
+        ([.queued: 1], .other, .waiting), ([.queued: 1], .notReachable, .notReachable), ([.uploading: 1], .notReachable, .notReachable),
         ([.uploaded: 1], .notReachable, .backedUp), ([.queued: 1], .outOfSpace, .outOfSpace),
     ] as [([PhotoStatus: Int], Backup.Problem?, BackupStatus.State)])
     func states(counts: [PhotoStatus: Int], problem: Backup.Problem?, expected: BackupStatus.State) {
-        #expect(BackupStatus(counts: counts, finishedAt: nil).state(after: problem) == expected)
+        #expect(BackupStatus(counts: counts, finishedAt: nil).state(after: problem, isRunning: false) == expected)
+        #expect(BackupStatus(counts: counts, finishedAt: nil).state(after: problem, isRunning: true) == (expected == .waiting ? .backingUp : expected))
     }
 
     @Test("The date is when the last backup finished or a file was stored after it, and signing out forgets it")

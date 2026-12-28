@@ -37,7 +37,7 @@ struct UploadsView: View {
                             ContentUnavailableView(
                                 "Nothing to back up yet", systemImage: "photo.on.rectangle.angled", description: Text("Your photos and videos will show up here."))
                         } else {
-                            StatusCard(shown: shownStatus, backup: model.backup, tryAgain: model.startBackup)
+                            StatusCard(shown: shownStatus, backup: model.backup, start: model.startBackup)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .readableColumn()
@@ -69,9 +69,6 @@ struct UploadsView: View {
         .task(id: photosToShow) {
             guard photoAccess.canSeePhotos else { return photos = nil }
             await GridPhotos.follow(for: settings?.settings) { if !Task.isCancelled { photos = $0 } }
-        }
-        .onChange(of: photos?.id) { old, _ in
-            if old != nil, scenePhase == .active { model.libraryChanged() }
         }
         .task(id: settings?.settings) {
             if let store, let progress { await statuses.follow(PhotoStatusLookup(store: store), settings: settings?.settings, progress: progress) }

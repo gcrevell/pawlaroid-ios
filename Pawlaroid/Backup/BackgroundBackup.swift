@@ -62,8 +62,8 @@ final class BackgroundBackup {
         await schedule([kind])
         guard case .signedIn(let session) = model.phase, let backup = model.backup, canSeePhotos() else { return }
         await backup.run(for: session, isShort: kind == .refresh)
-        // Its time can run out after someone has opened the app.
-        if Task.isCancelled, isAppActive() { model.startBackup() }
+        // Its time can run out while someone waits for a backup they started.
+        if Task.isCancelled, isAppActive(), backup.isByHand { model.startBackup() }
         if backup.problem == .signedOut { await model.checkSession() }
     }
 

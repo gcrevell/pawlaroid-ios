@@ -176,6 +176,23 @@ struct BackupTests {
         try await phone.wait { phone.server.requests.count { $0.url == phone.server.requests[0].url } == 2 }
     }
 
+    @Test("A scheduled backup that lost the server doesn't start again when the app is opened")
+    func scheduledLost() async throws {
+        let phone = try FakePhone(), backup = phone.backup()
+        phone.library.photos = [.made("1")]
+        phone.settingsFailure = .unreachable
+        await backup.run(for: session, isShort: true)
+        #expect(backup.problem == .notReachable)
+
+        phone.settingsFailure = nil
+        let watch = Task { await backup.watchServer(every: .milliseconds(5)) }
+        defer { watch.cancel() }
+        try await phone.wait { backup.problem == nil }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!backup.isRunning)
+        #expect(!phone.steps.contains("export 1"))
+    }
+
     @Test("A server that was lost is remembered after the app is left and opened again")
     func watchedAgain() async throws {
         let phone = try FakePhone(), backup = phone.backup()

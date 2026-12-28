@@ -4,7 +4,7 @@ import Synchronization
 /// How the whole backup is going. It counts photos, not files.
 struct BackupStatus: Equatable, Sendable {
     enum State: Sendable {
-        case outOfSpace, notReachable, backingUp, backedUp
+        case outOfSpace, notReachable, waiting, backingUp, backedUp
     }
 
     let counts: [PhotoStatus: Int]
@@ -15,12 +15,13 @@ struct BackupStatus: Equatable, Sendable {
     /// Leaves out the skipped ones.
     var total: Int { counts.values.reduce(0, +) - self[.skipped] }
 
-    func state(after problem: Backup.Problem?) -> State {
+    func state(after problem: Backup.Problem?, isRunning: Bool) -> State {
         let isWaiting = self[.queued] + self[.uploading] > 0
         return switch problem {
         case .outOfSpace: .outOfSpace
         case .notReachable where isWaiting: .notReachable
-        default: isWaiting ? .backingUp : .backedUp
+        case _ where !isWaiting: .backedUp
+        default: isRunning || self[.uploading] > 0 ? .backingUp : .waiting
         }
     }
 }
