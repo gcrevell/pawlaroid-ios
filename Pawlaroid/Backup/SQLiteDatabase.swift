@@ -105,5 +105,7 @@ struct SQLiteError: Error, Sendable, LocalizedError {
     let status: Int32
     let message: String
 
+    var isDamage: Bool { [SQLITE_NOTADB, SQLITE_CORRUPT].contains(status) }
+
     var errorDescription: String? { "The backup database failed: \(message) (\(status))" }
 }

@@ -34,10 +34,15 @@ actor BackupStore {
         CREATE INDEX uploads_in_order ON uploads (state, taken_at DESC, local_id);
         CREATE INDEX uploads_by_photo ON uploads (local_id, state)
         """,
+        """
+        CREATE TABLE full_sync (finished_at REAL) STRICT;
+        INSERT INTO full_sync VALUES (NULL)
+        """,
     ]
 
     nonisolated let exports: URL
-    private let database: SQLiteDatabase
+    private let file: URL
+    private var database: SQLiteDatabase
     private var watchers: [AsyncStream<String>.Continuation] = []
 
     init(folder: URL = BackupStore.folder) throws {
@@ -47,7 +52,8 @@ actor BackupStore {
         values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
         exports = folder.appending(path: "Exports", directoryHint: .isDirectory)
-        database = try Self.open(folder.appending(path: "backup.sqlite"), exports: exports)
+        file = folder.appending(path: "backup.sqlite")
+        database = try Self.open(file, exports: exports)
     }
 
     deinit {
@@ -58,12 +64,16 @@ actor BackupStore {
     private static func open(_ file: URL, exports: URL) throws -> SQLiteDatabase {
         do {
             return try migrated(file)
-        } catch let error as SQLiteError where [SQLITE_NOTADB, SQLITE_CORRUPT].contains(error.status) {
-            try? FileManager.default.removeItem(at: exports)
-            try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appending(path: "\(file.lastPathComponent)-journal"))
-            try FileManager.default.removeItem(at: file)
-            return try migrated(file)
+        } catch let error as SQLiteError where error.isDamage {
+            return try startedOver(file, exports: exports)
         }
+    }
+
+    private static func startedOver(_ file: URL, exports: URL) throws -> SQLiteDatabase {
+        try? FileManager.default.removeItem(at: exports)
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent().appending(path: "\(file.lastPathComponent)-journal"))
+        try FileManager.default.removeItem(at: file)
+        return try migrated(file)
     }
 
     private static func migrated(_ file: URL) throws -> SQLiteDatabase {
@@ -98,11 +108,27 @@ actor BackupStore {
         try database.transaction { try write(assets) }
     }
 
-    func replaceAll(with assets: [StoredAsset]) throws {
+    /// Starts the file over if it's damaged, because opening it doesn't read all of it.
+    func replaceAll(with assets: [StoredAsset], at finished: Date) throws {
+        try Task.checkCancellation()
+        do {
+            try replaceIndex(with: assets, at: finished)
+        } catch let error as SQLiteError where error.isDamage {
+            database = try Self.startedOver(file, exports: exports)
+            try replaceIndex(with: assets, at: finished)
+        }
+    }
+
+    private func replaceIndex(with assets: [StoredAsset], at finished: Date) throws {
         try database.transaction {
             try database.run("DELETE FROM stored_assets")
             try write(assets)
+            try database.run("UPDATE full_sync SET finished_at = ?", [finished.timeIntervalSinceReferenceDate])
         }
+    }
+
+    func lastFullSync() throws -> Date? {
+        try database.query("SELECT finished_at FROM full_sync") { $0.double(0) }[0].map(Date.init(timeIntervalSinceReferenceDate:))
     }
 
     /// Takes all the files a photo needs now, in place of its failed and uploaded ones. A file that's already waiting stays as it is.
