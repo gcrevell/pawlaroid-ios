@@ -3,8 +3,8 @@ import Photos
 import Synchronization
 
 struct ExportedFile: Sendable {
-    /// Its name in the store's `exports` folder, which no other export ever has.
-    let export: String
+    /// Its name in the store's `exports` folder, which no other export ever has. Nil when the server had the file, so it wasn't exported.
+    let export: String?
     let description: AssetDescription.File
 }
 
@@ -18,31 +18,36 @@ struct AssetExporter: Sendable {
     var manager = PHAssetResourceManager.default()
 
     /// Empty when the rules leave out every file the asset has.
-    func export(_ asset: PHAsset, rules: BackupRules) async throws -> [ExportedFile] {
-        try await export(PHAssetResource.assetResources(for: asset), rules: rules)
+    func export(_ asset: PHAsset, rules: BackupRules, stored: [StoredAsset.File]) async throws -> [ExportedFile] {
+        try await export(PHAssetResource.assetResources(for: asset), rules: rules, stored: stored)
     }
 
-    /// Leaves no files behind when it fails or its task is canceled.
-    func export(_ resources: sending [PHAssetResource], rules: BackupRules) async throws -> [ExportedFile] {
+    /// Exports only what `stored` doesn't have. Leaves no files behind when it fails or its task is canceled.
+    func export(_ resources: sending [PHAssetResource], rules: BackupRules, stored: [StoredAsset.File] = []) async throws -> [ExportedFile] {
         let types = rules.fileTypes(from: Set(resources.map(\.type)))
+        let wanted = resources.filter { types.contains($0.type) }
+        let usable = stored.filter { $0.isNewest != false || AssetDescription.FileType(rawValue: $0.type)?.isFromEdit == false }
+        // An older server doesn't say which files are the newest edit's, so with several of a type there's no telling.
+        let known = Dictionary(grouping: usable, by: \.type).compactMapValues { $0.count == 1 ? $0[0].sha256 : nil }
         var names: [String] = []
-        var files: [ExportedFile] = []
+        var files: [ExportedFile] = [], edit: [ExportedFile] = []
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for resource in resources where types.contains(resource.type) {
+            // The small file that describes the edit says whether the full-size ones changed. An original never does.
+            for resource in wanted.filter({ $0.type == .adjustmentData }) + wanted.filter({ $0.type != .adjustmentData }) {
                 guard let type = AssetDescription.FileType(resource.type) else { continue }
+                let isSameEdit = edit.contains { $0.description.sha256 == known[$0.description.type.rawValue] }
+                if type != .adjustmentData, !type.isFromEdit || isSameEdit, let sha256 = known[type.rawValue], let size = resource.dataSize, size > 0 {
+                    files.append(ExportedFile(export: nil, description: .init(resource, type, size: size, sha256: sha256)))
+                    continue
+                }
                 let name = UUID().uuidString
                 names.append(name)
                 let (size, sha256) = try await write(resource, to: folder.appending(path: name))
-                files.append(ExportedFile(export: name, description: AssetDescription.File(
-                    type: type,
-                    originalFilename: resource.filename ?? type.rawValue,
-                    uti: resource.contentType.identifier,
-                    size: size,
-                    sha256: sha256
-                )))
+                let file = ExportedFile(export: name, description: .init(resource, type, size: size, sha256: sha256.hex))
+                if type == .adjustmentData { edit.append(file) } else { files.append(file) }
             }
-            return files
+            return files + edit
         } catch {
             delete(names)
             throw Self.isLostConnection(error) ? ExportError.lostConnection : error
@@ -96,6 +101,13 @@ private struct Output {
         try file.write(contentsOf: piece)
         hash.update(data: piece)
         size += piece.count
+    }
+}
+
+private extension AssetDescription.File {
+    init(_ resource: PHAssetResource, _ type: AssetDescription.FileType, size: Int, sha256: String) {
+        self.init(
+            type: type, originalFilename: resource.filename ?? type.rawValue, uti: resource.contentType.identifier, size: size, sha256: sha256)
     }
 }
 
