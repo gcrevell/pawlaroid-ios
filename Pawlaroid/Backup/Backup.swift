@@ -28,6 +28,10 @@ final class Backup {
     private var isShort = false
     private var soon: Task<Void, Never>?
     private var callersWaiting = 0
+    /// How long nothing can be sent before iOS gets the files again, when that isn't the usual time.
+    private var patience: Duration?
+    private var wasLost = false
+    private var wasTriedAgain = false
 
     init(
         store: BackupStore, library: any PhotoLibrary, exporter: any PhotoExporter,
@@ -51,6 +55,7 @@ final class Backup {
         self.session = session
         isRunning = true
         problem = nil
+        wasTriedAgain = false
         let pass = BackupPass(library: library, exporter: exporter, api: api, store: store, uploads: uploads)
         last = Task { [last] in
             await last?.value
@@ -60,7 +65,12 @@ final class Backup {
                 (needsAnotherPass, wasStartedAgain) = (false, false)
                 let problem = await self.problem(running: self.isShort ? pass.shortened : pass)
                 if Task.isCancelled { return }
-                if let problem { self.problem = problem } else { try? await store.finishBackup() }
+                if let problem {
+                    self.problem = problem
+                } else {
+                    wasTriedAgain = false
+                    try? await store.finishBackup()
+                }
                 if Task.isCancelled { return }
             } while needsAnotherPass || wasStartedAgain
             isRunning = false
@@ -94,6 +104,41 @@ final class Backup {
         isRunning = false
         run?.cancel()
         await run?.value
+    }
+
+    /// While the server is away, iOS tries the files again without telling the app. This asks the server too, until the task is canceled.
+    func watchServer(every interval: Duration = .seconds(10), patience usualPatience: Duration = .seconds(60)) async {
+        let start = ContinuousClock.now
+        while (try? await Task.sleep(for: interval)) != nil {
+            let isWaiting = (try? await store.waitingExports().isEmpty) == false
+            guard isWaiting || problem == .notReachable, let session, let api = makeAPI(session) else { continue }
+            var isLost = false
+            do { _ = try await api.settings() } catch { isLost = (error as? APIError)?.isLostServer == true }
+            if Task.isCancelled || self.session != session { continue }
+            if isLost {
+                problem = .notReachable
+                (wasLost, wasTriedAgain, patience) = (true, false, interval)
+                continue
+            }
+            if wasLost {
+                wasLost = false
+                try? await uploads.endWaits()
+            } else if (try? await store.uploading().isEmpty) == false {
+                // While the app was suspended, it didn't hear about what was sent.
+                let idleTime = min(await uploads.idleTime, .now - start), patience = self.patience ?? usualPatience
+                if idleTime >= patience {
+                    // The server can need longer than this to answer for a large file, so each time gives it longer.
+                    self.patience = max(usualPatience, patience * 2)
+                    try? await uploads.startOver()
+                }
+            }
+            // The server can answer this and still fail the backup, which would then never stop starting.
+            if problem == .notReachable, !wasTriedAgain {
+                problem = nil
+                goOn()
+                wasTriedAgain = true
+            }
+        }
     }
 
     /// Leaves nothing of the account's backup on the phone. The next `start` waits for that.
@@ -131,6 +176,7 @@ final class Backup {
     }
 
     private func finished(_ upload: FinishedUpload) async {
+        if upload.status.map({ 200...201 ~= $0 }) == true, !upload.isLostServer { wasTriedAgain = false }
         if upload.isLostServer, problem != .outOfSpace, problem != .signedOut { problem = .notReachable }
         switch try? await UploadAnswers(store: store, exporter: exporter).handle(upload) {
         case .stored where problem == .notReachable:

@@ -44,6 +44,9 @@ struct SignedInRoot: View {
         .task(id: scenePhase) {
             if scenePhase == .active { await settings?.load() }
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await model.backup?.watchServer() }
+        }
         .onChange(of: scenePhase == .active && photoAccess.canSeePhotos, initial: true) { _, canBackUp in
             if canBackUp { model.startBackup() }
         }

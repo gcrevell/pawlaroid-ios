@@ -282,6 +282,10 @@ actor BackupStore {
             .map(Date.init(timeIntervalSinceReferenceDate:))
     }
 
+    func endWaits() throws {
+        try database.run("UPDATE uploads SET next_try_at = NULL WHERE state = ?", [Upload.State.queued.rawValue])
+    }
+
     func uploading() throws -> [Upload] {
         try uploads("state = ?", [Upload.State.uploading.rawValue])
     }

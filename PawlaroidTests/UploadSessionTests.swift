@@ -162,6 +162,7 @@ final class UploadSessionTests {
         try await uploads.stop()
         _ = try await add("b")
         try await uploads.start()
+        try await uploads.startOver()
 
         try await wait { await uploads.session.allTasks.isEmpty }
         #expect(try await store.uploadStates(localIds: ["a", "b"]) == ["a": .queued, "b": .queued])
@@ -330,6 +331,7 @@ final class UploadSessionTests {
         let task = try await runningTask(in: uploads, stub, id: upload.id, sha256: "a")
         let delegate = try #require(uploads.session.delegate as? any URLSessionTaskDelegate)
         var next = reports.makeAsyncIterator()
+        let start = ContinuousClock.now
 
         for bytes in [10, 20] {
             delegate.urlSession?(uploads.session, task: task, didSendBodyData: 10, totalBytesSent: Int64(bytes), totalBytesExpectedToSend: 30)
@@ -337,6 +339,8 @@ final class UploadSessionTests {
             #expect(sent.upload.localId == "a" && sent.upload.state == .uploading && sent.bytes == bytes)
             try await store.move(upload.id, to: .failed)
         }
+        let idleTime = await uploads.idleTime
+        #expect(idleTime < .now - start)
     }
 
     private func uploads(to stub: StubServer, handling: @escaping @Sendable () async -> Void = {}) -> UploadSession {
