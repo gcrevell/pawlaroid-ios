@@ -23,6 +23,6 @@ struct PawlaroidApp: App {
             .environment(appDelegate.progress)
             .onOpenURL { url in Task { await model.open(url) } }
         }
-        .onChange(of: scenePhase) { if scenePhase == .background { appDelegate.background.schedule() } }
+        .onChange(of: scenePhase) { if scenePhase == .background { Task { await appDelegate.background.schedule() } } }
     }
 }

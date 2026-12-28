@@ -32,12 +32,12 @@ final class BackgroundBackup {
     private let model: AppModel
     private let canSeePhotos: () -> Bool
     private let isAppActive: () -> Bool
-    private let submit: (BGTaskRequest) throws -> Void
+    private let submit: @Sendable (Kind) async throws -> Void
 
     init(
         model: AppModel, canSeePhotos: @escaping () -> Bool = { PhotoAccess().canSeePhotos },
         isAppActive: @escaping () -> Bool = { UIApplication.shared.applicationState == .active },
-        submit: @escaping (BGTaskRequest) throws -> Void = { try BGTaskScheduler.shared.submit($0) }
+        submit: @escaping @Sendable (Kind) async throws -> Void = { @concurrent in try await BGTaskScheduler.shared.submitTaskRequest($0.request) }
     ) {
         (self.model, self.canSeePhotos, self.isAppActive, self.submit) = (model, canSeePhotos, isAppActive, submit)
     }
@@ -52,14 +52,14 @@ final class BackgroundBackup {
     }
 
     /// Replaces the ones that are scheduled already.
-    func schedule(_ kinds: [Kind] = Kind.allCases) {
+    func schedule(_ kinds: [Kind] = Kind.allCases) async {
         guard case .signedIn = model.phase else { return }
-        for kind in kinds { try? submit(kind.request) }
+        for kind in kinds { try? await submit(kind) }
     }
 
     /// Canceling its task puts back the photo being prepared, and iOS goes on with the uploads it has.
     func run(_ kind: Kind) async {
-        schedule([kind])
+        await schedule([kind])
         guard case .signedIn(let session) = model.phase, let backup = model.backup, canSeePhotos() else { return }
         await backup.run(for: session, isShort: kind == .refresh)
         // Its time can run out after someone has opened the app.

@@ -1,4 +1,5 @@
 import BackgroundTasks
+import Synchronization
 import Testing
 @testable import Pawlaroid
 
@@ -8,14 +9,15 @@ struct BackgroundBackupTests {
 
     @Test("Each task schedules the next one, until the account signs out", arguments: BackgroundBackup.Kind.allCases)
     func schedulesNext(kind: BackgroundBackup.Kind) async throws {
-        var submitted: [BGTaskRequest] = [], cancels = 0
+        let submitted = Mutex<[BackgroundBackup.Kind]>([])
+        var cancels = 0
         let model = AppModel(sessionStore: phone.sessionStore, backup: phone.backup { cancels += 1 })
-        let background = BackgroundBackup(model: model, canSeePhotos: { true }, isAppActive: { false }) { submitted.append($0) }
+        let background = BackgroundBackup(model: model, canSeePhotos: { true }, isAppActive: { false }) { kind in submitted.withLock { $0.append(kind) } }
 
         await background.run(kind)
 
-        #expect(submitted.map(\.identifier) == [kind.identifier])
-        #expect(try #require(submitted[0].earliestBeginDate) > .now)
+        #expect(submitted.withLock { $0 } == [kind])
+        #expect(try #require(kind.request.earliestBeginDate) > .now)
         #expect(phone.steps.first == "settings")
         #expect(cancels == 0)
 
@@ -23,8 +25,8 @@ struct BackgroundBackupTests {
         #expect(cancels == 1)
         model.phase = .setup
         await background.run(kind)
-        background.schedule()
-        #expect(submitted.count == 1)
+        await background.schedule()
+        #expect(submitted.withLock { $0.count } == 1)
     }
 
     @Test("Info.plist allows both tasks")
