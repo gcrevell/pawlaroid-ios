@@ -72,7 +72,7 @@ private struct StatusCardContent: View {
             if state == .backingUp {
                 Text("\(status[.uploaded].formatted()) of \(status.total.formatted())").monospacedDigit()
             } else if state == .backedUp, let finishedAt = status.finishedAt {
-                TimelineView(.everyMinute) { _ in Text(BackupStatus.text(for: finishedAt)) }
+                TimelineView(.periodic(from: finishedAt, by: 60)) { Text(BackupStatus.text(for: finishedAt, now: $0.date)) }
             }
         }
         .font(.subheadline)
@@ -103,6 +103,7 @@ private struct KeyBadge: View {
     var body: some View {
         ZStack {
             Circle().fill(status.color)
+            Circle().stroke(.white.opacity(0.28)).padding(-0.5)
             if let symbol = status.symbol {
                 Image(systemName: symbol).font(.system(size: size * 0.45, weight: .bold))
             } else {
