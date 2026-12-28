@@ -19,11 +19,13 @@ struct APIClient: ServerAPI {
     let origin: URL
     let token: String?
     let session: URLSession
+    let timeZone: TimeZone
 
-    init(origin: URL, token: String? = nil, session: URLSession = APIClient.session) {
+    init(origin: URL, token: String? = nil, session: URLSession = APIClient.session, timeZone: TimeZone = .autoupdatingCurrent) {
         self.origin = origin
         self.token = token
         self.session = session
+        self.timeZone = timeZone
     }
 
     func info() async throws -> ServerInfo {
@@ -67,7 +69,7 @@ struct APIClient: ServerAPI {
         }
         if let body {
             do {
-                request.httpBody = try JSONEncoder().encode(body)
+                request.httpBody = try encoder.encode(body)
             } catch {
                 preconditionFailure("\(type(of: body)) can't be encoded as JSON: \(error)")
             }
@@ -78,12 +80,31 @@ struct APIClient: ServerAPI {
         case 200..<300:
             if status == 204, let empty = EmptyResponse() as? Response { return empty }
             do {
-                return try JSONDecoder().decode(Response.self, from: data)
+                return try decoder.decode(Response.self, from: data)
             } catch {
                 throw APIError.notPawlaroid
             }
         default: throw refusal(status: status, data: data)
         }
+    }
+
+    private var encoder: JSONEncoder {
+        let style = Date.ISO8601FormatStyle(timeZoneSeparator: .colon, includingFractionalSeconds: true, timeZone: timeZone)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            // The style cuts off after milliseconds, so half of one makes it round.
+            try container.encode(date.addingTimeInterval(0.0005).formatted(style))
+        }
+        return encoder
+    }
+
+    private var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            try Date(decoder.singleValueContainer().decode(String.self), strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        }
+        return decoder
     }
 
     private static let answersThatAreNotHTTP: Set<URLError.Code> = [
