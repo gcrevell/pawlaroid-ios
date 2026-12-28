@@ -33,11 +33,9 @@ extension BackupStatus {
         }
     }
 
-    static func text(for date: Date, now: Date = .now) -> String {
+    static func text(for date: Date, now: Date) -> String {
         if now.timeIntervalSince(date) < 60 { return "Just now" }
-        var style = Date.RelativeFormatStyle(presentation: .named)
-        style.capitalizationContext = .beginningOfSentence
-        return style.format(date)
+        return Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .named, capitalizationContext: .beginningOfSentence).format(now)
     }
 
     private static func photos(_ count: Int) -> String { count == 1 ? "1 photo" : "\(count.formatted()) photos" }

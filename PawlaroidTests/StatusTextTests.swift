@@ -25,10 +25,11 @@ struct StatusTextTests {
         #expect(BackupStatus(counts: [.skipped: 6], finishedAt: nil).progress == 0)
     }
 
-    @Test("A backup that finished less than a minute ago was just now, even if the clock was set back since")
-    func justNow() {
-        let now = Date.now
-        #expect([-3600, 0, 59].map { BackupStatus.text(for: now - $0, now: now) } == ["Just now", "Just now", "Just now"])
-        #expect(BackupStatus.text(for: now - 3600, now: now) != "Just now")
+    @Test("A backup that finished less than a minute ago was just now, even if the clock was set back since", arguments: [
+        (-3600, "Just now"), (0, "Just now"), (59, "Just now"), (60, "1 minute ago"), (3 * 3600, "3 hours ago"), (24 * 3600, "Yesterday"),
+    ] as [(TimeInterval, String)])
+    func dates(ago: TimeInterval, expected: String) {
+        let now = Date(timeIntervalSince1970: 1_796_600_400)
+        #expect(BackupStatus.text(for: now - ago, now: now) == expected)
     }
 }
