@@ -18,11 +18,13 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     private var photos: GridPhotos? {
         didSet {
             scrubber.photos = photos
+            timelineControl.photos = photos
             updateTimeline()
         }
     }
     private let statuses: PhotoStatuses
     private lazy var scrubber = Scrubber(grid: collectionView) { [weak self] in self?.scrubberSpeedChanged() }
+    private lazy var timelineControl = TimelineControl(grid: collectionView)
     private var timelineUpdate: Task<Void, Never>?
     private var top: (any UIContentConfiguration)?
     private let images = PHCachingImageManager()
@@ -55,6 +57,8 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         scrubber.details.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(scrubber.details)
         view.addSubview(scrubber)
+        view.addSubview(timelineControl)
+        view.accessibilityElements = [timelineControl, collectionView!]
         scrubber.addAction(UIAction { [weak self] _ in self?.updateTimeline() }, for: .touchDown)
     }
 
@@ -105,7 +109,10 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
         }
     }
 
-    override func scrollViewDidScroll(_ scrollView: UIScrollView) { scrubber.follow() }
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        scrubber.follow()
+        timelineControl.follow()
+    }
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
@@ -115,6 +122,7 @@ final class PhotoGridController: UICollectionViewController, UICollectionViewDat
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         scrubber.follow()
+        timelineControl.follow()
         guard currentThumbnailSize != thumbnailSize else { return }
         thumbnailSize = currentThumbnailSize
         images.stopCachingImagesForAllAssets()
