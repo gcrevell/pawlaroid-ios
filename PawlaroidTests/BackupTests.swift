@@ -232,6 +232,38 @@ struct BackupTests {
         #expect(backup.problem == .notReachable)
     }
 
+    @Test("After a retry that worked, the next failure gets one too")
+    func triedAgainLater() async throws {
+        let phone = try FakePhone(server: StubServer(status: 502)), backup = phone.backup()
+        phone.library.photos = [.made("1")]
+        backup.start(for: session)
+        try await phone.wait { try await phone.store.nextTryAt() != nil && !backup.isRunning }
+        #expect(backup.problem == .notReachable)
+
+        let watch = Task { await backup.watchServer(every: .milliseconds(5)) }
+        defer { watch.cancel() }
+        try await phone.wait { backup.problem == nil && !backup.isRunning }
+
+        try await backup.uploads.endWaits()
+        try await phone.wait { try await phone.store.nextTryAt() != nil && phone.server.requests.count == 2 }
+        try await phone.wait { backup.problem == nil }
+    }
+
+    @Test("The time the app was away doesn't count against an upload that waits for its answer")
+    func away() async throws {
+        let phone = try FakePhone(), backup = phone.backup()
+        phone.library.photos = [.made("1")]
+        backup.start(for: session)
+        try await phone.wait { !backup.isRunning && phone.server.requests.count == 1 }
+        try await Task.sleep(for: .milliseconds(200))
+
+        let start = ContinuousClock.now
+        let watch = Task { await backup.watchServer(every: .milliseconds(5), patience: .milliseconds(200)) }
+        defer { watch.cancel() }
+        try await phone.wait { phone.server.requests.count == 2 }
+        #expect(.now - start >= .milliseconds(200))
+    }
+
     @Test("With nothing to upload, the server is left alone")
     func nothingToWatch() async throws {
         let phone = try FakePhone(), backup = phone.backup()
