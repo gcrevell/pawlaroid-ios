@@ -130,9 +130,11 @@ struct BackupTests {
         #expect(backup.problem == nil)
     }
 
-    @Test("An upload that gets no answer says the server can't be reached")
-    func unansweredUpload() async throws {
-        let phone = try FakePhone(server: StubServer(failing: .cannotConnectToHost)), backup = phone.backup()
+    @Test("An upload that gets no answer, or a proxy's, says the server can't be reached", arguments: [
+        StubServer(failing: .cannotConnectToHost), StubServer(status: 502), StubServer(status: 404, body: "Not Found"), StubServer(status: 200, body: "<html>"),
+    ])
+    func unansweredUpload(server: StubServer) async throws {
+        let phone = try FakePhone(server: server), backup = phone.backup()
         phone.library.photos = [.made("1")]
         backup.start(for: session)
         try await phone.wait { !backup.isRunning && backup.problem == .notReachable }

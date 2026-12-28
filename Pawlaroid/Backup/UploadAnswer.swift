@@ -8,18 +8,29 @@ enum UploadAnswer: Equatable, Sendable {
     case failed
 
     init(_ finished: FinishedUpload) {
-        struct Body: Decodable { let code: String? }
-        let hasCode = (try? JSONDecoder().decode(Body.self, from: finished.body))?.code != nil
         self = switch finished.status {
-        // The server sends no body with these. One that has a body is most likely a Wi-Fi network's sign-in page.
-        case 200, 201: finished.body.isEmpty ? .stored : .tryAgain
+        case _ where finished.isLostServer: .tryAgain
+        case 200, 201: .stored
         case 401: .signedOut
-        // The server names each of its own 404s. One without a code is from a proxy that can't find the server.
-        case 404 where !hasCode: .tryAgain
         case 400, 404, 413, 422: .prepareAgain
         case 507: .outOfSpace
-        case nil, 408, 429, (500...)?: .tryAgain
+        case 408, 429, (500...)?: .tryAgain
         default: .failed
+        }
+    }
+}
+
+extension FinishedUpload {
+    /// Nobody answered, or something else did.
+    var isLostServer: Bool {
+        struct Body: Decodable { let code: String? }
+        return switch status {
+        case nil, (502...504)?: true
+        // The server sends no body with these. One that has a body is most likely a Wi-Fi network's sign-in page.
+        case 200, 201: !body.isEmpty
+        // The server names each of its own 404s. One without a code is from a proxy that can't find the server.
+        case 404: (try? JSONDecoder().decode(Body.self, from: body))?.code == nil
+        default: false
         }
     }
 }

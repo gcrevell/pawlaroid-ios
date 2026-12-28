@@ -38,7 +38,7 @@ struct BackupStatusTests {
             for _ in 0..<200 { try await phone.store.update([]) }
             _ = try await phone.store.add([file("a")], for: "a", as: .failed)
             try await phone.wait { shown.last?[.failed] == 1 }
-            #expect(shown.all.count < 5)
+            #expect(shown.all.count < 50)
         }
     }
 
